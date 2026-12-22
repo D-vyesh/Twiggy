@@ -1,0 +1,20 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/api/:path*"
+    },
+    {
+      "source": "/mcp",
+      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/mcp"
+    },
+    {
+      "source": "/health",
+      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/health"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

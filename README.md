@@ -1,0 +1,154 @@
+# Twiggy Genie — AI Food Ordering Over MCP
+
+**Twiggy Genie** is an AI-powered food ordering platform composed of three integrated parts built on a single source-of-truth domain layer:
+
+1. **Twiggy Commerce API** (`backend/` — FastAPI + SQLAlchemy) — Restaurants, menus, ETA computation, carts, per-user isolation, code-level guardrails, and an order lifecycle simulator seeded with 120 restaurants and 3,000 dishes across 6 Indian cities.
+2. **Twiggy MCP Server** (`/mcp` — Streamable HTTP via Official Python MCP SDK) — Authenticated per-user via bearer token, exposing 8 strictly typed MCP tools usable from Claude Desktop, Cursor, MCP Inspector, or automated eval harnesses.
+3. **Genie Web App** (`frontend/` — React + Vite + TypeScript + Tailwind) — Streaming conversational ordering powered by the **same MCP tools**, with visible tool-call traces, live cart panel, and real-time order tracking.
+
+> See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system diagram, data model, and engineering trade-offs.
+
+---
+
+## Repository Structure
+
+```text
+twiggy/
+├── backend/            # FastAPI app, SQLAlchemy models, domain services, guardrails, /mcp, Genie agent, pytest
+├── frontend/           # React + Vite + TypeScript + Tailwind SPA (Vercel-ready with /api & /mcp rewrites)
+├── data/               # Official v1 seed dataset (restaurants.json, dishes.json, intents.json)
+├── evals/              # End-to-end intent evaluation harness (runs >=25 intents)
+├── docker-compose.yml  # Optional local PostgreSQL 16 service
+├── .env.example        # Environment variable template (no secrets)
+├── ARCHITECTURE.md     # System diagram, ERD data model, trade-offs
+└── README.md
+```
+
+---
+
+## Local Setup
+
+### Prerequisites
+- Python **3.11+** (`uv` recommended, or `pip`)
+- Node.js **20+** & `npm`
+- Optional: Docker (if using local PostgreSQL instead of the default zero-config SQLite or Neon Postgres)
+
+### 1. Configure Environment
+```bash
+cp .env.example .env
+# Edit .env and add your LLM_API_KEY (and Neon DATABASE_URL if using Postgres)
+```
+
+### 2. Backend Setup & Dataset Seeding
+```bash
+cd backend
+uv venv --python 3.11
+uv pip install -e ".[dev]"
+
+# Seed 120 restaurants (R001–R120), 3,000 dishes (D0001–D3000), and demo accounts
+.venv/Scripts/python -m app.db.seed      # Windows
+# .venv/bin/python -m app.db.seed        # macOS / Linux
+
+# Run FastAPI (REST + /mcp + Genie)
+.venv/Scripts/uvicorn app.main:app --reload --port 8000
+```
+
+### 3. Frontend Setup
+```bash
+cd frontend
+npm install
+npm run dev
+# Opens http://localhost:5173 (proxies /api, /mcp, and /health -> http://127.0.0.1:8000)
+```
+
+### 4. Run Tests
+```bash
+cd backend
+.venv/Scripts/pytest -v
+```
+
+---
+
+## Environment Variables (`.env.example`)
+
+All required configuration keys are documented in [`.env.example`](./.env.example). Never commit `.env` or live API keys.
+
+---
+
+## Test Logins (Seeded Demo Accounts)
+
+| Email | Password | City | Diet | Allergens | Budget |
+| --- | --- | --- | --- | --- | --- |
+| `veg.demo@twiggy.app` | `TwiggyDemo123!` | Bengaluru | `veg` | `["peanut"]` | ₹500 |
+| `nonveg.demo@twiggy.app` | `TwiggyDemo123!` | Mumbai | `nonveg` | `[]` | ₹800 |
+
+---
+
+## How to Get a Test Token (MCP & Automated Evals)
+
+Call `POST /api/eval/token` with a user profile to create a fresh isolated user and receive a bearer token usable immediately against `/mcp`:
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "budget": 500
+  }'
+```
+
+Response:
+```json
+{
+  "token": "<bearer_token>"
+}
+```
+
+Use the returned token in MCP Inspector, Claude Desktop, or Cursor:
+- **MCP Endpoint (Streamable HTTP):** `http://localhost:8000/mcp` *(or `<LIVE_URL>/mcp`)*
+- **Header:** `Authorization: Bearer <bearer_token>`
+- **Tools Exposed:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
+
+---
+
+## Feature Status
+
+| ID | Feature | Status | Notes |
+| --- | --- | :---: | --- |
+| **M1** | Auth & Profile (per-user isolation) | In Progress | DB schema & demo user seeding complete; auth routes next |
+| **M2** | Commerce API (filters, ETA, lifecycle simulator, closed check) | In Progress | Dataset & ORM seeded (`R001`–`R120`, `D0001`–`D3000`) |
+| **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Planned | Scheduled in Phase 3 |
+| **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Planned | Scheduled in Phase 4 |
+| **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Planned | Scheduled in Phase 2 |
+| **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
+| **G1** | Streaming replies + readable tool-call trace | Planned | Scheduled in Phase 4 |
+| **G2** | Preference memory from past orders | Planned | Scheduled in Phase 4 |
+| **G3** | Live order tracking pushed into chat (SSE) | Planned | Scheduled in Phase 4 |
+| **B1** | Hinglish ordering support | Planned | Scheduled in Phase 5 |
+| **B2** | Voice ordering (speech in & out) | Planned | Scheduled in Phase 5 |
+| **B3** | Time-of-day / weather suggestions | Planned | Scheduled in Phase 5 |
+
+---
+
+## Evaluation Results
+
+> *Will be populated after running `evals/eval.py` across ≥25 intents end-to-end in Phase 5.*
+
+| Metric | Value |
+| --- | --- |
+| Intents Run | _Pending_ |
+| Task Success Rate | _Pending_ |
+| Constraint Violations | _Pending_ |
+| Avg Tool Calls / Intent | _Pending_ |
+| Avg Latency (ms) | _Pending_ |
+| Estimated Cost (USD) | _Pending_ |
+
+---
+
+## AI Usage Log
+
+| Date | Area | Tool / Model Used | How Output Was Verified |
+| --- | --- | --- | --- |
+| 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
