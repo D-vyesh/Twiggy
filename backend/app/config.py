@@ -47,8 +47,15 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-2.5-flash"
 
     # Guardrail & confirmation settings
+    session_ttl_days: int = 45
     confirmation_ttl_minutes: int = 10
     high_value_order_threshold: int = 2000
+
+    # Deterministic order lifecycle simulator thresholds (seconds since placed_at)
+    order_stage_accepted_sec: int = 15
+    order_stage_preparing_sec: int = 40
+    order_stage_out_for_delivery_sec: int = 80
+    order_stage_delivered_sec: int = 120
 
     # Dataset location
     data_dir: Path = REPO_ROOT / "data"

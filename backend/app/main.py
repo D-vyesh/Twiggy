@@ -6,14 +6,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api import auth, cart, catalog, eval_auth, orders
 from app.config import get_settings
 from app.db.models import Dish, Restaurant
 from app.db.session import dispose_db, get_db, init_db
+from app.services.errors import DomainError
 
 
 @asynccontextmanager
@@ -28,7 +31,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Twiggy Genie API",
-        version="0.1.0",
+        version="0.2.0",
         description="Twiggy Commerce API, Remote MCP Server (/mcp), and Genie Web Agent.",
         lifespan=lifespan,
     )
@@ -40,6 +43,10 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(DomainError)
+    async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_payload())
 
     @app.get("/health", tags=["system"])
     async def health(db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
@@ -62,6 +69,13 @@ def create_app() -> FastAPI:
             "closed_restaurants_count": int(rest_count - open_count),
             "dishes_count": int(dish_count),
         }
+
+    # Register REST routers (M1 + M2 + M5)
+    app.include_router(eval_auth.router)
+    app.include_router(auth.router)
+    app.include_router(catalog.router)
+    app.include_router(cart.router)
+    app.include_router(orders.router)
 
     return app
 

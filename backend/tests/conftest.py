@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -14,17 +16,33 @@ from app.db.session import dispose_db, get_session_factory, init_db
 from app.main import create_app
 
 
+@pytest.fixture(scope="session")
+def seeded_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Seed one template SQLite DB per pytest session so every test gets an instant clean clone."""
+    template_path = tmp_path_factory.mktemp("db_template") / "template_twiggy.db"
+    db_url = f"sqlite+aiosqlite:///{template_path.as_posix()}"
+
+    async def _build() -> None:
+        await dispose_db()
+        await init_db(db_url)
+        factory = get_session_factory(db_url)
+        async with factory() as session:
+            await seed_database(session)
+        await dispose_db()
+
+    asyncio.run(_build())
+    return template_path
+
+
 @pytest_asyncio.fixture
-async def seeded_db(tmp_path: Path) -> AsyncIterator[str]:
-    """Create a fresh SQLite DB per test, seed dataset, and dispose cleanly."""
+async def seeded_db(tmp_path: Path, seeded_template_db: Path) -> AsyncIterator[str]:
+    """Copy the seeded template DB into a fresh per-test file for full isolation at ~5ms cost."""
     db_file = tmp_path / "test_twiggy.db"
+    shutil.copy2(seeded_template_db, db_file)
     db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
 
     await dispose_db()
-    await init_db(db_url)
-    factory = get_session_factory(db_url)
-    async with factory() as session:
-        await seed_database(session)
+    get_session_factory(db_url)
 
     yield db_url
 
