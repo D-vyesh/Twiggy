@@ -2,15 +2,19 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/api/:path*"
+      "destination": "https://twiggy-genie-lqh4jv5wsq-el.a.run.app/api/:path*"
     },
     {
       "source": "/mcp",
-      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/mcp"
+      "destination": "https://twiggy-genie-lqh4jv5wsq-el.a.run.app/mcp"
+    },
+    {
+      "source": "/mcp/:path*",
+      "destination": "https://twiggy-genie-lqh4jv5wsq-el.a.run.app/mcp/:path*"
     },
     {
       "source": "/health",
-      "destination": "https://REPLACE_WITH_DEPLOYED_FASTAPI_URL/health"
+      "destination": "https://twiggy-genie-lqh4jv5wsq-el.a.run.app/health"
     },
     {
       "source": "/(.*)",

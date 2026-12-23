@@ -57,8 +57,11 @@ class Settings(BaseSettings):
     order_stage_out_for_delivery_sec: int = 80
     order_stage_delivered_sec: int = 120
 
-    # Dataset location
+    # Dataset & production single-origin SPA / startup seeding settings
     data_dir: Path = REPO_ROOT / "data"
+    frontend_dist_dir: Path = REPO_ROOT / "frontend" / "dist"
+    serve_frontend: bool = True
+    auto_seed_on_startup: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:
