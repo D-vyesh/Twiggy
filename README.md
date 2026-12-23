@@ -117,11 +117,11 @@ Use the returned token in MCP Inspector, Claude Desktop, or Cursor:
 
 | ID | Feature | Status | Notes |
 | --- | --- | :---: | --- |
-| **M1** | Auth & Profile (per-user isolation) | In Progress | DB schema & demo user seeding complete; auth routes next |
-| **M2** | Commerce API (filters, ETA, lifecycle simulator, closed check) | In Progress | Dataset & ORM seeded (`R001`–`R120`, `D0001`–`D3000`) |
+| **M1** | Auth & Profile (per-user isolation) | Done | Bcrypt auth, SHA-256 session tokens, `POST /api/eval/token`, editable profile UI |
+| **M2** | Commerce API (filters, ETA, lifecycle simulator, closed check) | Done | Full filter/Haversine ETA search, cart, preview/place/track/cancel & simulator |
 | **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Planned | Scheduled in Phase 3 |
 | **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Planned | Scheduled in Phase 4 |
-| **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Planned | Scheduled in Phase 2 |
+| **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
 | **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
 | **G1** | Streaming replies + readable tool-call trace | Planned | Scheduled in Phase 4 |
 | **G2** | Preference memory from past orders | Planned | Scheduled in Phase 4 |

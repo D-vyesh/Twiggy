@@ -1,0 +1,39 @@
+# Git & IDE metadata
+.git
+.github
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Secrets & local-only files (never package into container images)
+.env
+.env.*
+!.env.example
+HACKATHON_BRIEF.md
+1797832421911-twiggy_genie_v1/
+
+# Python virtualenvs, caches, and local SQLite files
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/*.egg-info/
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+
+# Frontend build & dev artifacts (rebuilt cleanly in Stage 1)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+
+# Tests & eval artifacts
+backend/tests/
+evals/
+scripts/
+docker-compose.yml

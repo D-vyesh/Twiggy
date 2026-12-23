@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
+from app.config import get_settings
 from app.db.models import Dish, Restaurant, User
 from app.db.seed import seed_database
 from app.db.session import get_session_factory
+from app.main import create_app
 from app.mcp_server import REQUIRED_MCP_TOOLS
 
 
@@ -68,3 +72,45 @@ def test_required_mcp_tool_names_contract() -> None:
         "track_order",
         "cancel_order",
     )
+
+
+@pytest.mark.asyncio
+async def test_single_origin_spa_serving_and_api_404_isolation(
+    seeded_db: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_dist = tmp_path / "dist"
+    assets_dir = fake_dist / "assets"
+    assets_dir.mkdir(parents=True)
+    (fake_dist / "index.html").write_text("<html><body>Twiggy SPA</body></html>", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log('twiggy');", encoding="utf-8")
+
+    monkeypatch.setenv("FRONTEND_DIST_DIR", str(fake_dist))
+    monkeypatch.setenv("SERVE_FRONTEND", "true")
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            root_resp = await ac.get("/")
+            assert root_resp.status_code == 200
+            assert "Twiggy SPA" in root_resp.text
+
+            spa_route_resp = await ac.get("/orders/123")
+            assert spa_route_resp.status_code == 200
+            assert "Twiggy SPA" in spa_route_resp.text
+
+            asset_resp = await ac.get("/assets/app.js")
+            assert asset_resp.status_code == 200
+            assert "twiggy" in asset_resp.text
+
+            api_404 = await ac.get("/api/does-not-exist")
+            assert api_404.status_code == 404
+            assert api_404.json() == {"detail": "Not Found"}
+
+            mcp_404 = await ac.get("/mcp")
+            assert mcp_404.status_code == 404
+            assert mcp_404.json() == {"detail": "Not Found"}
+    finally:
+        get_settings.cache_clear()
