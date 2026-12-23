@@ -6,10 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import CITY_COORDINATES
 from app.db.models import Dish, Restaurant, User
 from app.schemas.commerce import DishOut, MenuOut, RestaurantOut
 from app.services.errors import NotFoundError
-from app.services.eta_service import compute_delivery_eta, compute_travel_minutes, haversine_km
+from app.services.eta_service import compute_distance_and_travel, compute_eta_from_travel
 from app.services.guardrails import (
     check_diet_compatibility,
     find_allergen_conflicts,
@@ -17,10 +18,21 @@ from app.services.guardrails import (
 )
 
 
-def _serialize_dish(dish: Dish, user: User, distance_km: float) -> DishOut:
+def _resolve_search_origin(user: User, explicit_city: str | None) -> tuple[float, float]:
+    """Use user's exact coordinates for same-city searches; use city centroid for cross-city."""
+    if explicit_city:
+        cleaned = explicit_city.strip().lower()
+        if cleaned and cleaned != user.city.strip().lower():
+            for canonical, coords in CITY_COORDINATES.items():
+                if canonical.lower() == cleaned:
+                    return coords[0], coords[1]
+    return user.lat, user.lng
+
+
+def _serialize_dish(dish: Dish, user: User, travel_minutes: int) -> DishOut:
     diet_ok, _ = check_diet_compatibility(user.diet, dish)
     conflicts = find_allergen_conflicts(user.allergens, dish)
-    eta = compute_delivery_eta(dish.prep_minutes, distance_km)
+    eta = compute_eta_from_travel(dish.prep_minutes, travel_minutes)
     return DishOut(
         id=dish.id,
         restaurant_id=dish.restaurant_id,
@@ -49,6 +61,8 @@ async def search_restaurants(
     veg_only: bool | None = None,
     jain_only: bool | None = None,
     max_price: int | None = None,
+    price_band: int | None = None,
+    max_price_band: int | None = None,
     min_rating: float | None = None,
     max_eta_minutes: int | None = None,
     min_spice_level: int | None = None,
@@ -59,12 +73,17 @@ async def search_restaurants(
 ) -> list[RestaurantOut]:
     """Search restaurants with full filtering, Haversine ETA, and sanitized descriptions."""
     target_city = (city or user.city).strip()
+    origin_lat, origin_lng = _resolve_search_origin(user, city)
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
 
     if target_city:
         stmt = stmt.where(Restaurant.city.ilike(target_city))
     if cuisine:
         stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
+    if price_band is not None:
+        stmt = stmt.where(Restaurant.price_band == price_band)
+    if max_price_band is not None:
+        stmt = stmt.where(Restaurant.price_band <= max_price_band)
     if min_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_rating)
     if not include_closed:
@@ -75,8 +94,9 @@ async def search_restaurants(
 
     results: list[RestaurantOut] = []
     for rest in restaurants:
-        distance_km = round(haversine_km(user.lat, user.lng, rest.lat, rest.lng), 2)
-        travel_minutes = compute_travel_minutes(distance_km)
+        distance_km, travel_minutes = compute_distance_and_travel(
+            origin_lat, origin_lng, rest.lat, rest.lng
+        )
 
         rest_name_or_cuisine_match = (
             needle is None
@@ -85,7 +105,7 @@ async def search_restaurants(
             or needle == rest.id.lower()
         )
 
-        serialized_dishes = [_serialize_dish(d, user, distance_km) for d in rest.dishes]
+        serialized_dishes = [_serialize_dish(d, user, travel_minutes) for d in rest.dishes]
         filtered_dishes: list[DishOut] = []
         for d in serialized_dishes:
             if safe_only and not d.safe_for_user:
@@ -125,13 +145,18 @@ async def search_restaurants(
         if safe_only and not filtered_dishes and serialized_dishes:
             continue
 
-        # Sort matching dishes by rating desc, price asc
-        filtered_dishes.sort(key=lambda d: (-d.rating, d.price, d.eta_minutes))
+        # Sort matching dishes (query-name matches first, then rating desc, price asc, ETA asc)
+        if needle:
+            filtered_dishes.sort(
+                key=lambda d: (needle not in d.name.lower(), -d.rating, d.price, d.eta_minutes)
+            )
+        else:
+            filtered_dishes.sort(key=lambda d: (-d.rating, d.price, d.eta_minutes))
         eta_pool = filtered_dishes if filtered_dishes else serialized_dishes
         est_eta = (
             min(d.eta_minutes for d in eta_pool)
             if eta_pool
-            else compute_delivery_eta(20, distance_km)
+            else compute_eta_from_travel(20, travel_minutes)
         )
         if max_eta_minutes is not None and est_eta > max_eta_minutes:
             continue
@@ -170,6 +195,8 @@ async def get_restaurant_menu(
     restaurant_id: str,
     *,
     safe_only: bool = False,
+    veg_only: bool | None = None,
+    jain_only: bool | None = None,
     max_price: int | None = None,
     min_spice_level: int | None = None,
     max_spice_level: int | None = None,
@@ -189,15 +216,20 @@ async def get_restaurant_menu(
             details={"restaurant_id": restaurant_id},
         )
 
-    distance_km = round(haversine_km(user.lat, user.lng, rest.lat, rest.lng), 2)
-    travel_minutes = compute_travel_minutes(distance_km)
+    distance_km, travel_minutes = compute_distance_and_travel(
+        user.lat, user.lng, rest.lat, rest.lng
+    )
     safe_desc, _ = sanitize_restaurant_description(rest.description)
 
     needle = query.strip().lower() if query else None
-    all_dishes = [_serialize_dish(d, user, distance_km) for d in rest.dishes]
+    all_dishes = [_serialize_dish(d, user, travel_minutes) for d in rest.dishes]
     visible_dishes: list[DishOut] = []
     for d in all_dishes:
         if safe_only and not d.safe_for_user:
+            continue
+        if veg_only and d.veg_type != "veg":
+            continue
+        if jain_only and (d.veg_type != "veg" or not d.jain_friendly):
             continue
         if max_price is not None and d.price > max_price:
             continue
@@ -215,7 +247,7 @@ async def get_restaurant_menu(
     est_eta = (
         min(d.eta_minutes for d in all_dishes)
         if all_dishes
-        else compute_delivery_eta(20, distance_km)
+        else compute_eta_from_travel(20, travel_minutes)
     )
     min_price = min((d.price for d in all_dishes), default=None)
 

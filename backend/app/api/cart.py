@@ -54,6 +54,20 @@ async def patch_cart_item(
     )
 
 
+@router.delete("/api/cart/items/{dish_id}", response_model=CartOut)
+async def delete_cart_item(
+    dish_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CartOut:
+    return await update_cart_item(
+        db,
+        current_user,
+        dish_id=dish_id,
+        quantity=0,
+    )
+
+
 @router.delete("/api/cart", response_model=CartOut)
 async def delete_cart(
     current_user: Annotated[User, Depends(get_current_user)],

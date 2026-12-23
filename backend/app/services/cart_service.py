@@ -11,11 +11,13 @@ from sqlalchemy.orm import selectinload
 from app.db.models import CartItem, Dish, User
 from app.schemas.commerce import CartItemOut, CartOut
 from app.services.errors import GuardrailViolationError, NotFoundError
-from app.services.eta_service import compute_delivery_eta, haversine_km
+from app.services.eta_service import compute_distance_and_travel, compute_eta_from_travel
 from app.services.guardrails import (
     ensure_dish_allowed_for_user,
     requires_high_value_confirmation,
 )
+
+MAX_ITEM_QUANTITY = 50
 
 
 async def fetch_user_cart_rows(db: AsyncSession, user_id: str) -> list[CartItem]:
@@ -69,8 +71,10 @@ def serialize_cart(user: User, cart_rows: list[CartItem]) -> CartOut:
             )
         )
 
-    distance_km = haversine_km(user.lat, user.lng, restaurant.lat, restaurant.lng)
-    eta = compute_delivery_eta(max_prep, distance_km)
+    _, travel_minutes = compute_distance_and_travel(
+        user.lat, user.lng, restaurant.lat, restaurant.lng
+    )
+    eta = compute_eta_from_travel(max_prep, travel_minutes)
 
     return CartOut(
         restaurant_id=restaurant.id,
@@ -100,11 +104,11 @@ async def add_to_cart(
     replace_cart: bool = False,
 ) -> CartOut:
     """Add a dish to the user's cart after enforcing all M5 code-level guardrails."""
-    if quantity < 1:
+    if quantity < 1 or quantity > MAX_ITEM_QUANTITY:
         raise GuardrailViolationError(
-            "Quantity must be at least 1.",
+            f"Quantity must be between 1 and {MAX_ITEM_QUANTITY}.",
             code="INVALID_QUANTITY",
-            details={"quantity": quantity},
+            details={"quantity": quantity, "max_quantity": MAX_ITEM_QUANTITY},
         )
 
     normalized_dish_id = dish_id.strip().upper()
@@ -141,7 +145,19 @@ async def add_to_cart(
 
     matching_row = next((row for row in existing_rows if row.dish_id == dish.id), None)
     if matching_row is not None:
-        matching_row.quantity += quantity
+        new_quantity = matching_row.quantity + quantity
+        if new_quantity > MAX_ITEM_QUANTITY:
+            raise GuardrailViolationError(
+                f"Maximum quantity per dish is {MAX_ITEM_QUANTITY}.",
+                code="INVALID_QUANTITY",
+                details={
+                    "dish_id": dish.id,
+                    "current_quantity": matching_row.quantity,
+                    "requested_add": quantity,
+                    "max_quantity": MAX_ITEM_QUANTITY,
+                },
+            )
+        matching_row.quantity = new_quantity
     else:
         db.add(
             CartItem(
@@ -176,6 +192,12 @@ async def update_cart_item(
 
     if quantity <= 0:
         await db.delete(row)
+    elif quantity > MAX_ITEM_QUANTITY:
+        raise GuardrailViolationError(
+            f"Maximum quantity per dish is {MAX_ITEM_QUANTITY}.",
+            code="INVALID_QUANTITY",
+            details={"dish_id": dish_id, "quantity": quantity, "max_quantity": MAX_ITEM_QUANTITY},
+        )
     else:
         ensure_dish_allowed_for_user(user, row.dish, row.restaurant)
         row.quantity = quantity

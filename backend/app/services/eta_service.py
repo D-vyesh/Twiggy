@@ -32,6 +32,19 @@ def compute_travel_minutes(distance_km: float) -> int:
     return max(MIN_TRAVEL_MINUTES, round(distance_km * MINUTES_PER_KM))
 
 
+def compute_distance_and_travel(
+    lat1: float, lng1: float, lat2: float, lng2: float
+) -> tuple[float, int]:
+    """Return (display_distance_km, travel_minutes) consistently across catalog, menu, and cart."""
+    raw_distance_km = haversine_km(lat1, lng1, lat2, lng2)
+    return round(raw_distance_km, 2), compute_travel_minutes(raw_distance_km)
+
+
+def compute_eta_from_travel(prep_minutes: int, travel_minutes: int) -> int:
+    """Compute total delivery ETA = prep_minutes + precomputed travel_minutes."""
+    return int(prep_minutes) + int(travel_minutes)
+
+
 def compute_delivery_eta(prep_minutes: int, distance_km: float) -> int:
     """Compute total delivery ETA = prep_minutes + distance-based travel time."""
-    return int(prep_minutes) + compute_travel_minutes(distance_km)
+    return compute_eta_from_travel(prep_minutes, compute_travel_minutes(distance_km))

@@ -220,6 +220,7 @@ async def test_multi_session_logout_revokes_only_current_token(client: AsyncClie
         ("GET", "/api/cart", None),
         ("POST", "/api/cart/items", {"dish_id": "D0001", "quantity": 1}),
         ("PATCH", "/api/cart/items/D0001", {"quantity": 2}),
+        ("DELETE", "/api/cart/items/D0001", None),
         ("DELETE", "/api/cart", None),
         ("POST", "/api/orders/preview", None),
         ("POST", "/api/orders", {"confirmation_id": "abc"}),
