@@ -13,43 +13,52 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.routing import Route
 
 from app.api import auth, cart, catalog, eval_auth, orders
 from app.config import get_settings
 from app.db.models import Dish, Restaurant
 from app.db.seed import seed_database
 from app.db.session import dispose_db, get_db, get_session_factory, init_db
+from app.mcp_server import (
+    REQUIRED_MCP_TOOLS,
+    MCPPathCORSMiddleware,
+    build_mcp_http_app,
+    create_mcp_server,
+)
 from app.services.errors import DomainError
 
 RESERVED_SPA_PREFIXES = ("api", "mcp", "health", "docs", "redoc", "openapi.json")
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    settings = get_settings()
-    await init_db()
-    if settings.auto_seed_on_startup:
-        factory = get_session_factory()
-        async with factory() as session:
-            rest_count = await session.scalar(select(func.count()).select_from(Restaurant)) or 0
-            if rest_count < 120:
-                try:
-                    await seed_database(session)
-                except IntegrityError:
-                    await session.rollback()
-    yield
-    await dispose_db()
-
-
 def create_app() -> FastAPI:
     settings = get_settings()
+    mcp_server = create_mcp_server()
+    mcp_asgi_app = build_mcp_http_app(mcp_server)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await init_db()
+        if settings.auto_seed_on_startup:
+            factory = get_session_factory()
+            async with factory() as session:
+                rest_count = await session.scalar(select(func.count()).select_from(Restaurant)) or 0
+                if rest_count < 120:
+                    try:
+                        await seed_database(session)
+                    except IntegrityError:
+                        await session.rollback()
+        async with mcp_server.session_manager.run():
+            yield
+        await dispose_db()
 
     app = FastAPI(
         title="Twiggy Genie API",
-        version="0.2.0",
+        version="0.3.0",
         description="Twiggy Commerce API, Remote MCP Server (/mcp), and Genie Web Agent.",
         lifespan=lifespan,
     )
+    app.state.mcp_server = mcp_server
 
     app.add_middleware(
         CORSMiddleware,
@@ -57,7 +66,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Mcp-Session-Id", "Mcp-Protocol-Version"],
     )
+    # Wraps outside CORSMiddleware so /mcp preflight & exposed MCP headers work for MCP Inspector
+    app.add_middleware(MCPPathCORSMiddleware)
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
@@ -83,6 +95,8 @@ def create_app() -> FastAPI:
             "open_restaurants_count": int(open_count),
             "closed_restaurants_count": int(rest_count - open_count),
             "dishes_count": int(dish_count),
+            "mcp_endpoint": "/mcp",
+            "mcp_tools_count": len(REQUIRED_MCP_TOOLS),
         }
 
     # Register REST routers (M1 + M2 + M5)
@@ -91,6 +105,10 @@ def create_app() -> FastAPI:
     app.include_router(catalog.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+
+    # Mount Remote MCP Server directly at /mcp and /mcp/ (zero 307 redirects)
+    app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))
+    app.router.routes.append(Route("/mcp/", endpoint=mcp_asgi_app, include_in_schema=False))
 
     # Serve built React SPA on the same origin when present (production Cloud Run / Docker)
     frontend_dist = settings.frontend_dist_dir.resolve()

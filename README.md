@@ -106,10 +106,51 @@ Response:
 }
 ```
 
-Use the returned token in MCP Inspector, Claude Desktop, or Cursor:
+Use the returned token in **MCP Inspector**, **Cursor**, or **Claude Desktop**:
 - **MCP Endpoint (Streamable HTTP):** `http://localhost:8000/mcp` *(or `<LIVE_URL>/mcp`)*
 - **Header:** `Authorization: Bearer <bearer_token>`
-- **Tools Exposed:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
+- **Tools Exposed (8):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
+
+### Connect with MCP Inspector
+```bash
+npx @modelcontextprotocol/inspector
+```
+1. Select **Streamable HTTP** transport.
+2. Enter URL: `http://localhost:8000/mcp` *(or `<LIVE_URL>/mcp`)*.
+3. Add custom header: `Authorization: Bearer <bearer_token>`.
+4. Click **Connect** → **List Tools** → call `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, or `cancel_order`.
+
+### Connect with Cursor (`.cursor/mcp.json`)
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer <bearer_token>"
+      }
+    }
+  }
+}
+```
+
+### Connect with Claude Desktop (`claude_desktop_config.json`)
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:8000/mcp",
+        "--header",
+        "Authorization: Bearer <bearer_token>"
+      ]
+    }
+  }
+}
+```
 
 ---
 
@@ -119,7 +160,7 @@ Use the returned token in MCP Inspector, Claude Desktop, or Cursor:
 | --- | --- | :---: | --- |
 | **M1** | Auth & Profile (per-user isolation) | Done | Bcrypt auth, SHA-256 session tokens, `POST /api/eval/token`, editable profile UI |
 | **M2** | Commerce API (filters, ETA, lifecycle simulator, closed check) | Done | Full filter/Haversine ETA search, cart, preview/place/track/cancel & simulator |
-| **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Planned | Scheduled in Phase 3 |
+| **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Done | Stateless Streamable HTTP via `mcp` 2.x `MCPServer`, Bearer auth, typed input/output schemas, `ToolError` guardrails |
 | **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Planned | Scheduled in Phase 4 |
 | **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
 | **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
@@ -152,3 +193,4 @@ Use the returned token in MCP Inspector, Claude Desktop, or Cursor:
 | Date | Area | Tool / Model Used | How Output Was Verified |
 | --- | --- | --- | --- |
 | 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
+| 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), ClientSession test suite | Antigravity coding assistant | Audited ETA math & `mcp` 2.4.0 SDK internals; verified `ruff check`, 69 passing `pytest` tests, and live Uvicorn TCP MCP smoke test |

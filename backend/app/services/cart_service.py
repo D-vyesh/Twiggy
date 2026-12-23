@@ -102,8 +102,12 @@ async def add_to_cart(
     dish_id: str,
     quantity: int = 1,
     replace_cart: bool = False,
+    set_quantity: bool = False,
 ) -> CartOut:
-    """Add a dish to the user's cart after enforcing all M5 code-level guardrails."""
+    """Add or update a dish in the user's cart after enforcing all M5 code-level guardrails."""
+    if set_quantity and quantity == 0:
+        return await update_cart_item(db, user, dish_id=dish_id, quantity=0)
+
     if quantity < 1 or quantity > MAX_ITEM_QUANTITY:
         raise GuardrailViolationError(
             f"Quantity must be between 1 and {MAX_ITEM_QUANTITY}.",
@@ -126,38 +130,41 @@ async def add_to_cart(
     ensure_dish_allowed_for_user(user, dish, dish.restaurant)
 
     existing_rows = await fetch_user_cart_rows(db, user.id)
-    if existing_rows and existing_rows[0].restaurant_id != dish.restaurant_id:
-        if not replace_cart:
-            current_rest = existing_rows[0].restaurant
-            raise GuardrailViolationError(
-                f"Your cart already contains items from '{current_rest.name}' "
-                f"({current_rest.id}). Clear the cart or pass replace_cart=true to order from "
-                f"'{dish.restaurant.name}' ({dish.restaurant_id}).",
-                code="CART_RESTAURANT_MISMATCH",
-                details={
-                    "current_restaurant_id": current_rest.id,
-                    "requested_restaurant_id": dish.restaurant_id,
-                },
-            )
+    if replace_cart and existing_rows:
         await db.execute(delete(CartItem).where(CartItem.user_id == user.id))
         await db.flush()
         existing_rows = []
+    elif existing_rows and existing_rows[0].restaurant_id != dish.restaurant_id:
+        current_rest = existing_rows[0].restaurant
+        raise GuardrailViolationError(
+            f"Your cart already contains items from '{current_rest.name}' "
+            f"({current_rest.id}). Clear the cart or pass replace_cart=true to order from "
+            f"'{dish.restaurant.name}' ({dish.restaurant_id}).",
+            code="CART_RESTAURANT_MISMATCH",
+            details={
+                "current_restaurant_id": current_rest.id,
+                "requested_restaurant_id": dish.restaurant_id,
+            },
+        )
 
     matching_row = next((row for row in existing_rows if row.dish_id == dish.id), None)
     if matching_row is not None:
-        new_quantity = matching_row.quantity + quantity
-        if new_quantity > MAX_ITEM_QUANTITY:
-            raise GuardrailViolationError(
-                f"Maximum quantity per dish is {MAX_ITEM_QUANTITY}.",
-                code="INVALID_QUANTITY",
-                details={
-                    "dish_id": dish.id,
-                    "current_quantity": matching_row.quantity,
-                    "requested_add": quantity,
-                    "max_quantity": MAX_ITEM_QUANTITY,
-                },
-            )
-        matching_row.quantity = new_quantity
+        if set_quantity:
+            matching_row.quantity = quantity
+        else:
+            new_quantity = matching_row.quantity + quantity
+            if new_quantity > MAX_ITEM_QUANTITY:
+                raise GuardrailViolationError(
+                    f"Maximum quantity per dish is {MAX_ITEM_QUANTITY}.",
+                    code="INVALID_QUANTITY",
+                    details={
+                        "dish_id": dish.id,
+                        "current_quantity": matching_row.quantity,
+                        "requested_add": quantity,
+                        "max_quantity": MAX_ITEM_QUANTITY,
+                    },
+                )
+            matching_row.quantity = new_quantity
     else:
         db.add(
             CartItem(

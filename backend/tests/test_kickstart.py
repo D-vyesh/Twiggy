@@ -59,6 +59,8 @@ async def test_health_endpoint(client: AsyncClient) -> None:
     assert body["open_restaurants_count"] == 111
     assert body["closed_restaurants_count"] == 9
     assert body["dishes_count"] == 3000
+    assert body["mcp_endpoint"] == "/mcp"
+    assert body["mcp_tools_count"] == 8
 
 
 def test_required_mcp_tool_names_contract() -> None:
@@ -109,7 +111,11 @@ async def test_single_origin_spa_serving_and_api_404_isolation(
             assert api_404.status_code == 404
             assert api_404.json() == {"detail": "Not Found"}
 
-            mcp_404 = await ac.get("/mcp")
+            mcp_unauth = await ac.get("/mcp")
+            assert mcp_unauth.status_code == 401
+            assert mcp_unauth.json()["code"] == "MISSING_TOKEN"
+
+            mcp_404 = await ac.get("/mcp/does-not-exist")
             assert mcp_404.status_code == 404
             assert mcp_404.json() == {"detail": "Not Found"}
     finally:
