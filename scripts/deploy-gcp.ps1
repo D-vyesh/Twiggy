@@ -1,46 +1,65 @@
 <#
 .SYNOPSIS
-    Deploy Twiggy Genie (FastAPI + /mcp + React SPA) to Google Cloud Run (always-active).
+    Deploy Twiggy Genie (FastAPI + /mcp + React SPA) to Google Cloud Run (staging or production).
 .DESCRIPTION
-    Builds remotely via Google Cloud Build (no local Docker required) and deploys to Cloud Run
-    with min-instances=1, auto-HTTPS, 300s streaming timeout, and Google Secret Manager bindings.
+    Enforces strict branch-to-environment isolation and a clean Git working tree:
+      - Environment "production" (default): requires checked-out branch `main` -> deploys `twiggy-genie` (min-instances=1).
+      - Environment "staging": requires checked-out branch `staging` -> deploys `twiggy-genie-staging` (min-instances=0).
+    Builds remotely via Google Cloud Build (no local Docker required) and verifies `/health`.
 .EXAMPLE
-    .\scripts\deploy-gcp.ps1 -ProjectId "my-gcp-project-id"
-    .\scripts\deploy-gcp.ps1 -ProjectId "my-gcp-project-id" -CloudSqlInstance "my-proj:asia-south1:twiggy-pg"
+    .\scripts\deploy-gcp.ps1 -Environment staging -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg"
+    .\scripts\deploy-gcp.ps1 -Environment production -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg"
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("production", "staging")]
+    [string]$Environment = "production",
     [string]$ProjectId = "",
     [string]$Region = "asia-south1",
-    [string]$ServiceName = "twiggy-genie",
+    [string]$ServiceName = "",
     [string]$CloudSqlInstance = "",
     [string]$LlmProvider = "gemini",
     [string]$LlmModel = "gemini-2.5-flash",
-    [string]$DatabaseSecretName = "twiggy-database-url",
+    [string]$DatabaseSecretName = "",
     [string]$LlmApiKeySecretName = "twiggy-llm-api-key",
-    [int]$MinInstances = 1,
-    [int]$MaxInstances = 3
+    [int]$MinInstances = -1,
+    [int]$MaxInstances = -1
 )
 
 $ErrorActionPreference = "Stop"
 
+# Resolve strict environment defaults
+if ($Environment -eq "production") {
+    $requiredBranch = "main"
+    if (-not $ServiceName) { $ServiceName = "twiggy-genie" }
+    if (-not $DatabaseSecretName) { $DatabaseSecretName = "twiggy-database-url" }
+    if ($MinInstances -lt 0) { $MinInstances = 1 }
+    if ($MaxInstances -lt 0) { $MaxInstances = 3 }
+} else {
+    $requiredBranch = "staging"
+    if (-not $ServiceName) { $ServiceName = "twiggy-genie-staging" }
+    if (-not $DatabaseSecretName) { $DatabaseSecretName = "twiggy-staging-database-url" }
+    if ($MinInstances -lt 0) { $MinInstances = 0 }
+    if ($MaxInstances -lt 0) { $MaxInstances = 2 }
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
-# Hard safety guard: only allow production deploys from a clean `main` branch
+# Hard safety guard: strictly match branch to target environment + require clean working tree
 Push-Location $repoRoot
 try {
     $currentBranch = (git rev-parse --abbrev-ref HEAD 2>$null).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $currentBranch) {
         throw "Unable to determine current Git branch. Run this script inside the Twiggy git repository."
     }
-    if ($currentBranch -ne "main") {
-        throw "Refusing to deploy from branch '$currentBranch'. Production Cloud Run deploys are strictly locked to 'main' (promote via staging -> CI -> main first)."
+    if ($currentBranch -ne $requiredBranch) {
+        throw "Refusing to deploy '$Environment' from branch '$currentBranch'. '$Environment' Cloud Run deploys are strictly locked to '$requiredBranch'."
     }
 
     $dirtyFiles = @(git status --porcelain 2>$null)
     if ($dirtyFiles.Count -gt 0) {
         $preview = ($dirtyFiles | Select-Object -First 10) -join "`n  "
-        throw "Refusing to deploy with an unclean working tree on 'main'. Commit or stash changes first:`n  $preview"
+        throw "Refusing to deploy '$Environment' with an unclean working tree on '$requiredBranch'. Commit or stash changes first:`n  $preview"
     }
 
     $gitSha = (git rev-parse --short HEAD).Trim()
@@ -75,10 +94,10 @@ if (-not $ProjectId -or $ProjectId -eq "(unset)") {
     throw "No GCP ProjectId provided or configured. Pass -ProjectId '<your-project-id>' or run 'gcloud config set project <id>'."
 }
 
-Write-Host "Deploying '$ServiceName' from clean 'main' ($gitSha) to Cloud Run (project: $ProjectId, region: $Region, min-instances: $MinInstances)..." -ForegroundColor Cyan
+Write-Host "Deploying '$ServiceName' ($Environment) from clean '$requiredBranch' ($gitSha) to Cloud Run (project: $ProjectId, region: $Region, min-instances: $MinInstances)..." -ForegroundColor Cyan
 
 $envVars = @(
-    "APP_ENV=production",
+    "APP_ENV=$Environment",
     "AUTO_SEED_ON_STARTUP=true",
     "SERVE_FRONTEND=true",
     "LLM_PROVIDER=$LlmProvider",
@@ -104,7 +123,7 @@ $deployArgs = @(
     "--port", "8080",
     "--set-env-vars", $envVars,
     "--set-secrets", $secrets,
-    "--labels", "branch=main,git-sha=$gitSha",
+    "--labels", "branch=$requiredBranch,env=$Environment,git-sha=$gitSha",
     "--quiet"
 )
 
@@ -118,7 +137,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $serviceUrl = (gcloud run services describe $ServiceName --project $ProjectId --region $Region --format "value(status.url)").Trim()
-Write-Host "`nDeployed successfully: $serviceUrl" -ForegroundColor Green
+Write-Host "`nDeployed $Environment successfully: $serviceUrl" -ForegroundColor Green
 
 Write-Host "Verifying $serviceUrl/health ..." -ForegroundColor Cyan
 $health = Invoke-RestMethod -Uri "$serviceUrl/health" -Method Get -TimeoutSec 30
