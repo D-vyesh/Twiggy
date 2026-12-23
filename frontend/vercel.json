@@ -2,6 +2,26 @@
   "rewrites": [
     {
       "source": "/api/:path*",
+      "has": [{ "type": "host", "value": "ttwiggy.divyesh.site" }],
+      "destination": "https://twiggy-genie-staging-lqh4jv5wsq-el.a.run.app/api/:path*"
+    },
+    {
+      "source": "/mcp",
+      "has": [{ "type": "host", "value": "ttwiggy.divyesh.site" }],
+      "destination": "https://twiggy-genie-staging-lqh4jv5wsq-el.a.run.app/mcp"
+    },
+    {
+      "source": "/mcp/:path*",
+      "has": [{ "type": "host", "value": "ttwiggy.divyesh.site" }],
+      "destination": "https://twiggy-genie-staging-lqh4jv5wsq-el.a.run.app/mcp/:path*"
+    },
+    {
+      "source": "/health",
+      "has": [{ "type": "host", "value": "ttwiggy.divyesh.site" }],
+      "destination": "https://twiggy-genie-staging-lqh4jv5wsq-el.a.run.app/health"
+    },
+    {
+      "source": "/api/:path*",
       "destination": "https://twiggy-genie-lqh4jv5wsq-el.a.run.app/api/:path*"
     },
     {

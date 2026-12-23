@@ -68,6 +68,78 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
+  deploy-staging:
+    name: deploy-staging (Cloud Run)
+    needs: [backend-ci, frontend-ci]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/staging' &&
+      vars.GCP_WIF_PROVIDER != '' &&
+      vars.GCP_DEPLOYER_SA != '' &&
+      vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy staging service to Cloud Run
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
+          GCP_STAGING_SERVICE_NAME: ${{ vars.GCP_STAGING_SERVICE_NAME || 'twiggy-genie-staging' }}
+          GCP_CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          SHORT_COMMIT="${SHORT_SHA:0:7}"
+          CLOUDSQL_FLAG=()
+          if [ -n "$GCP_CLOUDSQL_INSTANCE" ]; then
+            CLOUDSQL_FLAG=(--add-cloudsql-instances="$GCP_CLOUDSQL_INSTANCE")
+          fi
+
+          gcloud run deploy "$GCP_STAGING_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --source=. \
+            --allow-unauthenticated \
+            --min-instances=0 \
+            --max-instances=2 \
+            --cpu=1 \
+            --memory=512Mi \
+            --timeout=300 \
+            --port=8080 \
+            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-2.5-flash" \
+            --set-secrets="DATABASE_URL=twiggy-staging-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest" \
+            --labels="branch=staging,git-sha=${SHORT_COMMIT}" \
+            "${CLOUDSQL_FLAG[@]}" \
+            --quiet
+
+      - name: Verify live staging /health endpoint
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
+          GCP_STAGING_SERVICE_NAME: ${{ vars.GCP_STAGING_SERVICE_NAME || 'twiggy-genie-staging' }}
+        run: |
+          SERVICE_URL="$(gcloud run services describe "$GCP_STAGING_SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --format='value(status.url)')"
+          echo "Deployed Staging URL: $SERVICE_URL"
+          curl -fsS "$SERVICE_URL/health"
+          echo ""
+
   deploy-prod:
     name: deploy-prod (Cloud Run)
     needs: [backend-ci, frontend-ci]
