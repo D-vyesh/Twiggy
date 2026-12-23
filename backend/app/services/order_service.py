@@ -328,6 +328,9 @@ async def cancel_order(
             details={"order_id": order.id, "status": computed},
         )
     if computed not in CANCELLABLE_STAGES:
+        if order.status != computed:
+            order.status = computed
+            await db.commit()
         raise GuardrailViolationError(
             f"Order '{order.id}' cannot be cancelled because it is already {computed}.",
             code="ORDER_NOT_CANCELLABLE",
