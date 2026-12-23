@@ -304,6 +304,30 @@ async def track_order(
     return _serialize_order(order, computed)
 
 
+async def track_latest_order(
+    db: AsyncSession, user: User, *, now: datetime | None = None
+) -> OrderOut:
+    order = await db.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.restaurant))
+        .where(Order.user_id == user.id)
+        .order_by(Order.placed_at.desc())
+        .limit(1)
+    )
+    if order is None:
+        raise NotFoundError(
+            "You do not have any orders yet.",
+            code="ORDER_NOT_FOUND",
+            details={"order_id": None},
+        )
+
+    computed = compute_simulated_status(order, now)
+    if order.status != computed:
+        order.status = computed
+        await db.commit()
+    return _serialize_order(order, computed)
+
+
 async def cancel_order(
     db: AsyncSession, user: User, order_id: str, *, now: datetime | None = None
 ) -> OrderOut:
