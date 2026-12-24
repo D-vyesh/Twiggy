@@ -161,12 +161,12 @@ npx @modelcontextprotocol/inspector
 | **M1** | Auth & Profile (per-user isolation) | Done | Bcrypt auth, SHA-256 session tokens, `POST /api/eval/token`, editable profile UI |
 | **M2** | Commerce API (filters, ETA, lifecycle simulator, closed check) | Done | Full filter/Haversine ETA search, cart, preview/place/track/cancel & simulator |
 | **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Done | Stateless Streamable HTTP via `mcp` 2.x `MCPServer`, Bearer auth, typed input/output schemas, `ToolError` guardrails |
-| **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Planned | Scheduled in Phase 4 |
+| **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Done | `GenieAgent` over `/mcp` `ClientSession`, `TurnSafetyGate`, multi-turn edits, streaming React UI |
 | **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
 | **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
-| **G1** | Streaming replies + readable tool-call trace | Planned | Scheduled in Phase 4 |
-| **G2** | Preference memory from past orders | Planned | Scheduled in Phase 4 |
-| **G3** | Live order tracking pushed into chat (SSE) | Planned | Scheduled in Phase 4 |
+| **G1** | Streaming replies + readable tool-call trace | Done | `POST /api/chat/stream` SSE token stream + collapsible `/mcp` tool-call JSON trace UI |
+| **G2** | Preference memory from past orders | Done | `GET /api/preferences` + system-prompt memory + live guardrail re-validation |
+| **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE lifecycle push + inline `<LiveOrderTracker />` |
 | **B1** | Hinglish ordering support | Planned | Scheduled in Phase 5 |
 | **B2** | Voice ordering (speech in & out) | Planned | Scheduled in Phase 5 |
 | **B3** | Time-of-day / weather suggestions | Planned | Scheduled in Phase 5 |
@@ -194,3 +194,4 @@ npx @modelcontextprotocol/inspector
 | --- | --- | --- | --- |
 | 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
 | 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), ClientSession test suite | Antigravity coding assistant | Audited ETA math & `mcp` 2.4.0 SDK internals; verified `ruff check`, 69 passing `pytest` tests, and live Uvicorn TCP MCP smoke test |
+| 2026-12-24 | M4 Genie Agent over `/mcp`, `TurnSafetyGate`, G1–G3 SSE streaming & Live Web UI | Antigravity coding assistant | Verified MCP `ClientSession` bridge, deterministic multi-turn confirmation & >₹2,000 gates, SSE streams, `ruff`, `pytest`, and Vite `tsc -b` build |

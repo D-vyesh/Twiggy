@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Route
 
-from app.api import auth, cart, catalog, eval_auth, orders
+from app.agent import GenieAgent
+from app.api import auth, cart, catalog, chat, eval_auth, orders
 from app.config import get_settings
 from app.db.models import Dish, Restaurant
 from app.db.seed import seed_database
@@ -54,11 +55,13 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Twiggy Genie API",
-        version="0.3.0",
+        version="0.4.0",
         description="Twiggy Commerce API, Remote MCP Server (/mcp), and Genie Web Agent.",
         lifespan=lifespan,
     )
     app.state.mcp_server = mcp_server
+    app.state.mcp_asgi_app = mcp_asgi_app
+    app.state.genie_agent = GenieAgent()
 
     app.add_middleware(
         CORSMiddleware,
@@ -91,6 +94,7 @@ def create_app() -> FastAPI:
             "app_env": settings.app_env,
             "llm_provider": settings.llm_provider,
             "llm_model": settings.llm_model,
+            "llm_configured": bool(settings.llm_api_key.strip()),
             "restaurants_count": int(rest_count),
             "open_restaurants_count": int(open_count),
             "closed_restaurants_count": int(rest_count - open_count),
@@ -99,12 +103,13 @@ def create_app() -> FastAPI:
             "mcp_tools_count": len(REQUIRED_MCP_TOOLS),
         }
 
-    # Register REST routers (M1 + M2 + M5)
+    # Register REST routers (M1 + M2 + M4 + M5 + G1-G3)
     app.include_router(eval_auth.router)
     app.include_router(auth.router)
     app.include_router(catalog.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+    app.include_router(chat.router)
 
     # Mount Remote MCP Server directly at /mcp and /mcp/ (zero 307 redirects)
     app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))
