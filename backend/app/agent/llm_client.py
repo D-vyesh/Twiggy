@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -11,6 +12,36 @@ from openai import APIStatusError, AsyncOpenAI
 
 from app.config import get_settings
 from app.services.errors import DomainError
+
+logger = logging.getLogger(__name__)
+
+GEMINI_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+)
+
+
+def _normalize_model_name(model: str, base_url: str) -> str:
+    cleaned = model.strip()
+    if "generativelanguage.googleapis.com" in base_url and cleaned.startswith("models/"):
+        return cleaned[len("models/") :]
+    return cleaned
+
+
+def _extract_upstream_error_message(exc: APIStatusError) -> str:
+    """Extract readable message from both dict and Google list-shaped JSON error bodies."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, list) and body:
+        first = body[0]
+        if isinstance(first, dict):
+            err_obj = first.get("error")
+            if isinstance(err_obj, dict) and isinstance(err_obj.get("message"), str):
+                return err_obj["message"]
+    elif isinstance(body, dict):
+        err_obj = body.get("error")
+        if isinstance(err_obj, dict) and isinstance(err_obj.get("message"), str):
+            return err_obj["message"]
+    return str(exc.message)
 
 
 @dataclass
@@ -59,11 +90,16 @@ class OpenAICompatibleLLMClient:
         settings = get_settings()
         self._api_key = (api_key if api_key is not None else settings.llm_api_key).strip()
         self._base_url = (base_url if base_url is not None else settings.llm_base_url).strip()
-        self._model = (model if model is not None else settings.llm_model).strip()
+        raw_model = model if model is not None else settings.llm_model
+        self._model = _normalize_model_name(raw_model, self._base_url)
         self._temperature = (
             temperature if temperature is not None else settings.llm_temperature
         )
         self._client: AsyncOpenAI | None = None
+
+    @property
+    def _is_gemini_endpoint(self) -> bool:
+        return "generativelanguage.googleapis.com" in self._base_url
 
     def _get_client(self) -> AsyncOpenAI:
         if not self._api_key:
@@ -76,13 +112,29 @@ class OpenAICompatibleLLMClient:
         if self._client is None:
             kwargs: dict[str, Any] = {
                 "api_key": self._api_key,
-                "max_retries": 3,
+                "max_retries": 2,
                 "timeout": 60.0,
             }
             if self._base_url:
                 kwargs["base_url"] = self._base_url
             self._client = AsyncOpenAI(**kwargs)
         return self._client
+
+    async def _open_stream_for_model(
+        self,
+        client: AsyncOpenAI,
+        model_name: str,
+        base_kwargs: dict[str, Any],
+    ) -> Any:
+        req_kwargs = {**base_kwargs, "model": model_name}
+        try:
+            return await client.chat.completions.create(**req_kwargs)
+        except APIStatusError as exc:
+            detail_lower = _extract_upstream_error_message(exc).lower()
+            if exc.status_code == 400 and "stream_options" in detail_lower:
+                req_kwargs.pop("stream_options", None)
+                return await client.chat.completions.create(**req_kwargs)
+            raise
 
     async def stream_step(
         self,
@@ -91,27 +143,51 @@ class OpenAICompatibleLLMClient:
         tools: list[dict[str, Any]],
     ) -> AsyncIterator[LLMStreamItem]:
         client = self._get_client()
-        req_kwargs: dict[str, Any] = {
-            "model": self._model,
+        base_kwargs: dict[str, Any] = {
             "messages": messages,
             "temperature": self._temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
         }
         if tools:
-            req_kwargs["tools"] = tools
-            req_kwargs["tool_choice"] = "auto"
+            base_kwargs["tools"] = tools
+            base_kwargs["tool_choice"] = "auto"
 
+        stream = None
         try:
-            stream = await client.chat.completions.create(**req_kwargs)
+            stream = await self._open_stream_for_model(client, self._model, base_kwargs)
         except APIStatusError as exc:
-            # Fallback if an OpenAI-compatible provider does not support stream_options
-            if exc.status_code == 400 and "stream_options" in str(exc.message).lower():
-                req_kwargs.pop("stream_options", None)
-                stream = await client.chat.completions.create(**req_kwargs)
+            # Transparent fallback if a Gemini model was retired (404) or overloaded (503)
+            if self._is_gemini_endpoint and exc.status_code in {404, 503}:
+                last_exc: APIStatusError = exc
+                for candidate in GEMINI_FALLBACK_MODELS:
+                    if candidate == self._model:
+                        continue
+                    try:
+                        stream = await self._open_stream_for_model(
+                            client, candidate, base_kwargs
+                        )
+                        logger.warning(
+                            "Gemini model '%s' returned %s; automatically switched to '%s'.",
+                            self._model,
+                            exc.status_code,
+                            candidate,
+                        )
+                        self._model = candidate
+                        break
+                    except APIStatusError as retry_exc:
+                        last_exc = retry_exc
+                if stream is None:
+                    msg = _extract_upstream_error_message(last_exc)
+                    raise DomainError(
+                        f"LLM provider error ({last_exc.status_code}): {msg}",
+                        code="LLM_UPSTREAM_ERROR",
+                        status_code=502,
+                    ) from last_exc
             else:
+                msg = _extract_upstream_error_message(exc)
                 raise DomainError(
-                    f"LLM provider error ({exc.status_code}): {exc.message}",
+                    f"LLM provider error ({exc.status_code}): {msg}",
                     code="LLM_UPSTREAM_ERROR",
                     status_code=502,
                 ) from exc
@@ -165,7 +241,7 @@ class OpenAICompatibleLLMClient:
                     if getattr(fn, "arguments", None):
                         entry["function"]["arguments"] += fn.arguments
 
-                # Preserve Gemini 2.5/3 thinking signatures (`extra_content`) across tool steps
+                # Preserve Gemini thinking signatures (`extra_content`) across tool steps
                 extra = getattr(tc, "model_extra", None)
                 if isinstance(extra, dict) and "extra_content" in extra:
                     entry["extra_content"] = extra["extra_content"]
@@ -180,7 +256,6 @@ class OpenAICompatibleLLMClient:
                 try:
                     json.loads(raw_args)
                 except json.JSONDecodeError:
-                    # Keep raw string if malformed; orchestrator handles JSON errors gracefully
                     pass
             ordered_tool_calls.append(tc_item)
 

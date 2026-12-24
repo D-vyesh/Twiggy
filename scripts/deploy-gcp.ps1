@@ -19,7 +19,7 @@ param(
     [string]$ServiceName = "",
     [string]$CloudSqlInstance = "",
     [string]$LlmProvider = "gemini",
-    [string]$LlmModel = "gemini-2.5-flash",
+    [string]$LlmModel = "gemini-3.5-flash-lite",
     [string]$DatabaseSecretName = "",
     [string]$LlmApiKeySecretName = "twiggy-llm-api-key",
     [int]$MinInstances = -1,

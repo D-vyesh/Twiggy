@@ -18,6 +18,7 @@ from starlette.types import ASGIApp
 
 from app.config import get_settings
 from app.mcp_server.server import build_mcp_http_app, create_mcp_server
+from app.services.errors import unwrap_domain_error
 
 
 @dataclass
@@ -336,40 +337,46 @@ async def open_mcp_tool_bridge(
     headers = {"Authorization": f"Bearer {raw_token}"}
     remote_url = settings.mcp_server_url.strip()
 
-    async with AsyncExitStack() as stack:
-        if remote_url:
-            http_client = await stack.enter_async_context(
-                httpx.AsyncClient(headers=headers, timeout=30.0)
-            )
-            target_url = remote_url
-        else:
-            active_asgi = mcp_asgi_app
-            has_live_manager = (
-                mcp_server is not None
-                and getattr(mcp_server.session_manager, "_task_group", None) is not None
-            )
-            if active_asgi is None or not has_live_manager:
-                transient_server = create_mcp_server()
-                active_asgi = build_mcp_http_app(transient_server)
-                await stack.enter_async_context(transient_server.session_manager.run())
-
-            transport = ASGITransport(app=active_asgi)
-            http_client = await stack.enter_async_context(
-                httpx.AsyncClient(
-                    transport=transport,
-                    base_url="http://twiggy.internal",
-                    headers=headers,
-                    timeout=30.0,
+    try:
+        async with AsyncExitStack() as stack:
+            if remote_url:
+                http_client = await stack.enter_async_context(
+                    httpx.AsyncClient(headers=headers, timeout=30.0)
                 )
+                target_url = remote_url
+            else:
+                active_asgi = mcp_asgi_app
+                has_live_manager = (
+                    mcp_server is not None
+                    and getattr(mcp_server.session_manager, "_task_group", None) is not None
+                )
+                if active_asgi is None or not has_live_manager:
+                    transient_server = create_mcp_server()
+                    active_asgi = build_mcp_http_app(transient_server)
+                    await stack.enter_async_context(transient_server.session_manager.run())
+
+                transport = ASGITransport(app=active_asgi)
+                http_client = await stack.enter_async_context(
+                    httpx.AsyncClient(
+                        transport=transport,
+                        base_url="http://twiggy.internal",
+                        headers=headers,
+                        timeout=30.0,
+                    )
+                )
+                target_url = "http://twiggy.internal/mcp"
+
+            read_stream, write_stream = await stack.enter_async_context(
+                streamable_http_client(target_url, http_client=http_client)
             )
-            target_url = "http://twiggy.internal/mcp"
+            session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+            await session.initialize()
 
-        read_stream, write_stream = await stack.enter_async_context(
-            streamable_http_client(target_url, http_client=http_client)
-        )
-        session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
-        await session.initialize()
-
-        bridge = MCPToolBridge(session)
-        await bridge.discover_tools()
-        yield bridge
+            bridge = MCPToolBridge(session)
+            await bridge.discover_tools()
+            yield bridge
+    except BaseExceptionGroup as exc:
+        domain_exc = unwrap_domain_error(exc)
+        if domain_exc is not None:
+            raise domain_exc from None
+        raise

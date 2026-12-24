@@ -990,3 +990,86 @@ async def test_g3_live_order_tracking_sse_stream_transitions_and_user_isolation(
         assert statuses[-1] == "DELIVERED"
         assert live_frames[-1][0] == "order_terminal"
         assert live_frames[-1][1]["status"] == "DELIVERED"
+
+
+# ---------------------------------------------------------------------------
+# 10. Upstream LLM DomainError unwrapping inside MCP TaskGroup & Gemini helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_llm_domain_error_inside_mcp_bridge_unwraps_taskgroup_cleanly(
+    live_app: FastAPI,
+) -> None:
+    class FailingLLMClient:
+        async def stream_step(self, *, messages: list, tools: list):  # type: ignore[override]
+            if False:
+                yield  # pragma: no cover
+            from app.services.errors import DomainError
+
+            raise DomainError(
+                "LLM provider error (404): Model retired",
+                code="LLM_UPSTREAM_ERROR",
+                status_code=502,
+            )
+
+    live_app.state.genie_agent = GenieAgent(llm_client=FailingLLMClient())
+    token = await _mint_token(
+        live_app, {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=live_app), base_url="http://testserver"
+    ) as ac:
+        json_resp = await ac.post(
+            "/api/chat", headers=_headers(token), json={"message": "Hello Genie"}
+        )
+        assert json_resp.status_code == 502
+        assert json_resp.json()["code"] == "LLM_UPSTREAM_ERROR"
+        assert "Model retired" in json_resp.json()["detail"]
+
+        sse_resp = await ac.post(
+            "/api/chat/stream", headers=_headers(token), json={"message": "Hello Genie"}
+        )
+        assert sse_resp.status_code == 200
+        frames = _parse_sse_frames(sse_resp.text)
+        err_frames = [payload for evt, payload in frames if evt == "error"]
+        assert len(err_frames) == 1
+        assert err_frames[0]["code"] == "LLM_UPSTREAM_ERROR"
+        assert "Model retired" in err_frames[0]["detail"]
+
+
+def test_gemini_model_normalization_and_list_error_extraction() -> None:
+    import httpx as _httpx
+    from openai import NotFoundError
+
+    from app.agent.llm_client import (
+        _extract_upstream_error_message,
+        _normalize_model_name,
+    )
+
+    assert (
+        _normalize_model_name(
+            "models/gemini-3.5-flash-lite",
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        )
+        == "gemini-3.5-flash-lite"
+    )
+
+    list_body = [
+        {
+            "error": {
+                "code": 404,
+                "message": "This model models/gemini-2.5-flash is no longer available to new users.",
+                "status": "NOT_FOUND",
+            }
+        }
+    ]
+    fake_resp = _httpx.Response(
+        404,
+        json=list_body,
+        request=_httpx.Request("POST", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+    )
+    exc = NotFoundError("Error code: 404", response=fake_resp, body=list_body)
+    assert "no longer available" in _extract_upstream_error_message(exc)
+

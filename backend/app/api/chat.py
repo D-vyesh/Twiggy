@@ -27,7 +27,7 @@ from app.schemas.chat import (
     ChatTurnRequest,
     UserPreferencesOut,
 )
-from app.services.errors import DomainError
+from app.services.errors import DomainError, unwrap_domain_error
 from app.services.preference_service import get_user_preferences
 
 router = APIRouter(tags=["chat"])
@@ -125,6 +125,20 @@ async def post_chat_turn_stream(
                     yield format_sse_frame(item.event, item.data)
             except DomainError as exc:
                 yield format_sse_frame("error", exc.to_payload())
+            except BaseExceptionGroup as exc:
+                domain_exc = unwrap_domain_error(exc)
+                if domain_exc is not None:
+                    yield format_sse_frame("error", domain_exc.to_payload())
+                else:
+                    logger.exception("Unhandled TaskGroup error in Genie SSE stream")
+                    yield format_sse_frame(
+                        "error",
+                        {
+                            "error": True,
+                            "code": "AGENT_STREAM_ERROR",
+                            "detail": "Genie encountered an unexpected streaming error.",
+                        },
+                    )
             except Exception as exc:
                 logger.exception("Unhandled error in Genie SSE stream")
                 yield format_sse_frame(
