@@ -23,6 +23,7 @@ MAX_ITEM_QUANTITY = 50
 async def fetch_user_cart_rows(db: AsyncSession, user_id: str) -> list[CartItem]:
     stmt = (
         select(CartItem)
+        .execution_options(populate_existing=True)
         .options(selectinload(CartItem.dish), selectinload(CartItem.restaurant))
         .where(CartItem.user_id == user_id)
         .order_by(CartItem.dish_id.asc())
