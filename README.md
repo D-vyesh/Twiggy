@@ -182,13 +182,19 @@ claude mcp add --transport http twiggy-genie https://twiggy.divyesh.site/mcp \
 | **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Done | `GenieAgent` over `/mcp` `ClientSession`, `TurnSafetyGate`, multi-turn edits, streaming React UI |
 | **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
 | **M6** | Evals Script (≥25 intents + metrics) | Done | Reproducible async runner (`evals/eval.py`) across 25/40 intents with ground-truth grading & token cost tracking |
-| **G1** | Streaming replies + readable tool-call trace | Done | `POST /api/chat/stream` SSE token stream + collapsible `/mcp` tool-call JSON trace UI |
-| **G2** | Preference memory from past orders | Done | `GET /api/preferences` + system-prompt memory + live guardrail re-validation |
-| **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE lifecycle push + inline `<OrderTimelineCard />` |
-| **B1** | Voice ordering (speech in & out) | Not Implemented | Optional bonus |
-| **B2** | Hinglish ordering support | Not Implemented | Optional bonus |
-| **B3** | Group orders (merge multiple diets) | Not Implemented | Optional bonus |
-| **B4** | Time-of-day / weather suggestions | Not Implemented | Optional bonus |
+| **G1** | Streaming replies + readable tool-call trace | Done | `POST /api/chat/stream` SSE token stream, streaming caret, readable tool labels + raw `/mcp` JSON trace with copy button |
+| **G2** | Preference memory from past orders | Done | `GET /api/preferences` + system-prompt memory ("your usual") re-checked against current diet/allergens + "Welcome back" usual banner |
+| **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE push + inline 5-step timeline with timestamped live status feed inside chat |
+| **B1** | Voice ordering (speech in & out) | Done | Browser Web Speech API: mic input (`en-IN` / Hinglish `hi-IN`), optional auto-send, spoken replies with mute & per-message replay |
+| **B2** | Hinglish ordering support | Done | Hinglish prompt rules, Hinglish `"haan"`/`"nahi"`/edit phrases in the code-level confirmation gate, Hindi allergen/diet aliases (`moongfali`, `doodh`, `shakahari`) |
+| **B3** | Group orders (shared link, merged diets) | Done | `/api/group-orders/*` + SSE sync, invite link `/?group=GRP-XXXXXX`, strictest merged diet + union of allergens enforced in code, host-only preview/confirmation id/place |
+| **B4** | Time-of-day / weather suggestions | Done | `GET /api/suggestions/context`: IST meal slot + Open-Meteo city weather (cached, offline fallback), guardrail-safe picks in Explore, Chat & Genie prompt |
+
+### Trying the Bonus Features
+- **Voice (B1):** In Chrome/Edge, tap the mic in the Genie composer, pick `EN-IN` or `Hinglish`, and speak. Toggle **Voice replies** to hear Genie read previews aloud.
+- **Hinglish (B2):** Try *"Kuch teekha ₹300 ke andar jo 30 min mein aa jaye"* → *"do kar do"* → *"haan order kar do"*. Negations like *"nahi, ruko"* never place an order.
+- **Group orders (B3):** Open the **Group** tab → **Start group order** → **Copy invite**. A friend opening the link (after login/signup) joins automatically; the merged diet and allergen policy updates live for everyone, and only the host can preview and place the order.
+- **Time & weather (B4):** The **Explore** tab shows a live weather + meal-slot card with safe dish picks; Genie also gets this context for *"what's good for this weather?"*.
 
 ---
 
@@ -225,4 +231,5 @@ backend/.venv/Scripts/python evals/eval.py --base-url http://127.0.0.1:8000 --li
 | 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
 | 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), ClientSession test suite | Antigravity coding assistant | Audited ETA math & `mcp` 2.4.0 SDK internals; verified `ruff check`, 69 passing `pytest` tests, and live Uvicorn TCP MCP smoke test |
 | 2026-12-24 | M4 Genie Agent over `/mcp`, `TurnSafetyGate`, G1–G3 SSE streaming & Live Web UI | Antigravity coding assistant | Verified MCP `ClientSession` bridge, deterministic multi-turn confirmation & >₹2,000 gates, SSE streams, `ruff`, `pytest`, and Vite `tsc -b` build |
+| 2026-12-27 | G1–G3 polish (tool-trace labels, usual-memory banner, inline live SSE timeline) and bonus features B1 Voice, B2 Hinglish, B3 Group Orders, B4 Time & Weather suggestions — each built on its own branch and promoted `feature/* → staging → main` | Antigravity coding assistant | Added 31 new tests (`119` passing `pytest`: Hinglish confirmation gate & aliases, multi-turn Hinglish order over `/mcp`, weather classification/cache/fallback with mocked Open-Meteo, guardrail-safe suggestions, merged group guardrails, group confirmation id & SSE); `ruff` clean, `tsc -b && vite build` clean, eval dry-run OK |
 | 2026-12-27 | M6 end-to-end eval harness (`evals/eval.py`), `AsyncOpenAI` pool reset & mid-stream/post-placement fallback, LLM context compaction, external MCP/Vercel proxy fixes (`/.well-known/*`, `/mcp/`), ChatPanel preview sync, and hardened 25-intent eval run | Antigravity coding assistant | Added regression & eval tests (`88` passing `pytest` tests, `ruff` clean, `tsc -b && vite build` clean); ran hardened live 25-intent eval (`96.0%` = 24/25, 0 constraint violations), verified zero tokens in `evals/results.json`, ran headless browser E2E DOM verification (login, SSE chat, sidebar cart clear preview deactivation, order placement & live G3 SSE transition), and smoke-tested live `/mcp`, `/mcp/`, `/.well-known/*`, and `npx mcp-remote` |
