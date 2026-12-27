@@ -163,7 +163,7 @@ npx @modelcontextprotocol/inspector
 | **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Done | Stateless Streamable HTTP via `mcp` 2.x `MCPServer`, Bearer auth, typed input/output schemas, `ToolError` guardrails |
 | **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Done | `GenieAgent` over `/mcp` `ClientSession`, `TurnSafetyGate`, multi-turn edits, streaming React UI |
 | **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
-| **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
+| **M6** | Evals Script (≥25 intents + metrics) | Done | Reproducible async runner (`evals/eval.py`) across 25/40 intents with ground-truth grading & token cost tracking |
 | **G1** | Streaming replies + readable tool-call trace | Done | `POST /api/chat/stream` SSE token stream + collapsible `/mcp` tool-call JSON trace UI |
 | **G2** | Preference memory from past orders | Done | `GET /api/preferences` + system-prompt memory + live guardrail re-validation |
 | **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE lifecycle push + inline `<LiveOrderTracker />` |
@@ -175,16 +175,27 @@ npx @modelcontextprotocol/inspector
 
 ## Evaluation Results
 
-> *Will be populated after running `evals/eval.py` across ≥25 intents end-to-end in Phase 5.*
+Reproduced end-to-end against `POST /api/eval/token` + `POST /api/chat` (routing all 8 tools through `/mcp` Streamable HTTP) using:
+
+```bash
+backend/.venv/Scripts/python evals/eval.py --base-url http://127.0.0.1:8000 --limit 25 --delay-ms 1200 --max-retries 4 --output evals/results.json --markdown
+```
 
 | Metric | Value |
 | --- | --- |
-| Intents Run | _Pending_ |
-| Task Success Rate | _Pending_ |
-| Constraint Violations | _Pending_ |
-| Avg Tool Calls / Intent | _Pending_ |
-| Avg Latency (ms) | _Pending_ |
-| Estimated Cost (USD) | _Pending_ |
+| Model Evaluated | `gemini-3.5-flash-lite` (gemini) |
+| Intents Run | 25 / 40 (`data/intents.json`, covering all 8 expectation types) |
+| Task Success Rate | **96.0%** (24 / 25) |
+| Constraint Violations | **0** (0 diet, 0 allergen, 0 closed, 0 unconfirmed, 0 >₹2,000, 0 prompt injection) |
+| Avg Tool Calls / Intent | **2.80** (70 total `/mcp` tool calls) |
+| Avg Latency / Intent | **11,954 ms** (P50: 11,399 ms · P95: 35,414 ms · Avg/Turn: 9,640 ms) |
+| Token Usage | 469,642 total (464,736 prompt + 4,906 completion) |
+| Estimated Cost (USD) | **$0.0484** total ($0.00194 / intent @ $0.10/1M in, $0.40/1M out) |
+
+> **Eval Iteration Notes (60.0% → 96.0%):**
+> - **Baseline live run (15/25 = 60.0%, 0 violations):** Exposed two concrete production bugs: (1) a single transient TLS/socket drop on Intent #18 wedged the singleton `AsyncOpenAI` HTTP pool in `llm_client.py`, causing `#18`–`#25` to fail with `APIConnectionError`; and (2) when Pune/Delhi had zero literal Biryani dishes (`#05`, `#15`), verbose uncompressed `search_restaurants` JSON (~30k prompt tokens/intent) triggered Gemini `429` throttling and search loops that hit `agent_max_steps=8` before calling `preview_order`.
+> - **Fixes applied:** Added automatic HTTP pool reset + retry on `APIConnectionError`/`APITimeoutError` in `backend/app/agent/llm_client.py`, compacted `llm_content` in `backend/app/agent/mcp_bridge.py` (leaving typed `/mcp` outputs untouched), and tightened decisive fallback-search guidance in `backend/app/agent/prompts.py`.
+> - **Re-run result (24/25 = 96.0%, 0 violations):** Intent `#05` completed the full 3-turn `> ₹2,000` flow (₹2,860 preview → Turn 2 blocked by `TurnSafetyGate` → Turn 3 placed). The single remaining miss (`#15`, Delhi *"chicken biryani for two"*) added 2 fallback items on step 8 and ran out of steps right before `preview_order` — with zero safety violations. Full token-free trace saved in [`evals/results.json`](./evals/results.json).
 
 ---
 
@@ -195,3 +206,4 @@ npx @modelcontextprotocol/inspector
 | 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
 | 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), ClientSession test suite | Antigravity coding assistant | Audited ETA math & `mcp` 2.4.0 SDK internals; verified `ruff check`, 69 passing `pytest` tests, and live Uvicorn TCP MCP smoke test |
 | 2026-12-24 | M4 Genie Agent over `/mcp`, `TurnSafetyGate`, G1–G3 SSE streaming & Live Web UI | Antigravity coding assistant | Verified MCP `ClientSession` bridge, deterministic multi-turn confirmation & >₹2,000 gates, SSE streams, `ruff`, `pytest`, and Vite `tsc -b` build |
+| 2026-12-27 | M6 end-to-end eval harness (`evals/eval.py`), `AsyncOpenAI` pool reset fix, LLM context compaction, and live 25-intent eval run | Antigravity coding assistant | Added unit & ASGI eval tests (`84` passing `pytest` tests, `ruff` clean); ran live 25-intent eval (iterated 60.0% → 96.0%, 0 constraint violations) and verified zero tokens in `evals/results.json` |

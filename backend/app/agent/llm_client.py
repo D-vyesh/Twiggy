@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from openai import APIStatusError, AsyncOpenAI
+import httpx
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from app.config import get_settings
 from app.services.errors import DomainError
@@ -110,15 +112,34 @@ class OpenAICompatibleLLMClient:
                 status_code=503,
             )
         if self._client is None:
+            http_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(60.0, connect=15.0),
+                limits=httpx.Limits(
+                    max_connections=20,
+                    max_keepalive_connections=4,
+                    keepalive_expiry=15.0,
+                ),
+            )
             kwargs: dict[str, Any] = {
                 "api_key": self._api_key,
                 "max_retries": 2,
                 "timeout": 60.0,
+                "http_client": http_client,
             }
             if self._base_url:
                 kwargs["base_url"] = self._base_url
             self._client = AsyncOpenAI(**kwargs)
         return self._client
+
+    async def _reset_client(self) -> None:
+        """Close and drop a poisoned/stale AsyncOpenAI HTTP pool so the next call gets fresh sockets."""
+        old = self._client
+        self._client = None
+        if old is not None:
+            try:
+                await old.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("Ignoring error while closing stale AsyncOpenAI client.")
 
     async def _open_stream_for_model(
         self,
@@ -156,6 +177,33 @@ class OpenAICompatibleLLMClient:
         stream = None
         try:
             stream = await self._open_stream_for_model(client, self._model, base_kwargs)
+        except (APIConnectionError, APITimeoutError) as first_conn_exc:
+            logger.warning(
+                "LLM connection error on cached pool (%s); resetting HTTP client and retrying once.",
+                first_conn_exc,
+            )
+            await self._reset_client()
+            await asyncio.sleep(1.0)
+            fresh_client = self._get_client()
+            try:
+                stream = await self._open_stream_for_model(
+                    fresh_client, self._model, base_kwargs
+                )
+            except (APIConnectionError, APITimeoutError) as retry_conn_exc:
+                await self._reset_client()
+                raise DomainError(
+                    f"Transient connection error reaching LLM provider: {retry_conn_exc}",
+                    code="LLM_CONNECTION_ERROR",
+                    status_code=503,
+                ) from retry_conn_exc
+            except APIStatusError as retry_status_exc:
+                msg = _extract_upstream_error_message(retry_status_exc)
+                status_out = 429 if retry_status_exc.status_code == 429 else 502
+                raise DomainError(
+                    f"LLM provider error ({retry_status_exc.status_code}): {msg}",
+                    code="LLM_UPSTREAM_ERROR",
+                    status_code=status_out,
+                ) from retry_status_exc
         except APIStatusError as exc:
             # Transparent fallback if a Gemini model was retired (404) or overloaded (503)
             if self._is_gemini_endpoint and exc.status_code in {404, 503}:
@@ -177,19 +225,27 @@ class OpenAICompatibleLLMClient:
                         break
                     except APIStatusError as retry_exc:
                         last_exc = retry_exc
+                    except (APIConnectionError, APITimeoutError) as retry_conn_exc:
+                        raise DomainError(
+                            f"Transient connection error reaching LLM provider: {retry_conn_exc}",
+                            code="LLM_CONNECTION_ERROR",
+                            status_code=503,
+                        ) from retry_conn_exc
                 if stream is None:
                     msg = _extract_upstream_error_message(last_exc)
+                    status_out = 429 if last_exc.status_code == 429 else 502
                     raise DomainError(
                         f"LLM provider error ({last_exc.status_code}): {msg}",
                         code="LLM_UPSTREAM_ERROR",
-                        status_code=502,
+                        status_code=status_out,
                     ) from last_exc
             else:
                 msg = _extract_upstream_error_message(exc)
+                status_out = 429 if exc.status_code == 429 else 502
                 raise DomainError(
                     f"LLM provider error ({exc.status_code}): {msg}",
                     code="LLM_UPSTREAM_ERROR",
-                    status_code=502,
+                    status_code=status_out,
                 ) from exc
 
         content_parts: list[str] = []

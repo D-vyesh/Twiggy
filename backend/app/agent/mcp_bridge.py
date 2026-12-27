@@ -137,6 +137,78 @@ def _extract_tool_error_payload(raw_text: str) -> tuple[str | None, str, dict[st
     }
 
 
+def _compact_dish_for_llm(dish: dict[str, Any]) -> dict[str, Any]:
+    """Keep only decision-relevant dish fields in Genie's LLM context window."""
+    return {
+        "id": dish.get("id"),
+        "name": dish.get("name"),
+        "price": dish.get("price"),
+        "eta_minutes": dish.get("eta_minutes"),
+        "spice_level": dish.get("spice_level"),
+        "veg_type": dish.get("veg_type"),
+        "jain_friendly": dish.get("jain_friendly"),
+        "allergens": dish.get("allergens") or [],
+        "rating": dish.get("rating"),
+        "safe_for_user": dish.get("safe_for_user", True),
+    }
+
+
+def _serialize_result_for_llm(tool_name: str, result_dict: dict[str, Any]) -> str:
+    """Serialize MCP tool results compactly for LLM context without altering structured_result."""
+    if tool_name == "search_restaurants":
+        compact_rests: list[dict[str, Any]] = []
+        for rest in (result_dict.get("restaurants") or [])[:6]:
+            if not isinstance(rest, dict):
+                continue
+            compact_rests.append(
+                {
+                    "id": rest.get("id"),
+                    "name": rest.get("name"),
+                    "cuisine": rest.get("cuisine"),
+                    "rating": rest.get("rating"),
+                    "is_open": rest.get("is_open"),
+                    "estimated_eta_minutes": rest.get("estimated_eta_minutes"),
+                    "description": rest.get("description"),
+                    "matching_dishes": [
+                        _compact_dish_for_llm(d)
+                        for d in (rest.get("matching_dishes") or [])[:3]
+                        if isinstance(d, dict)
+                    ],
+                }
+            )
+        payload = {
+            "city": result_dict.get("city"),
+            "total_results": result_dict.get("total_results", len(compact_rests)),
+            "restaurants": compact_rests,
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+    if tool_name == "get_menu":
+        rest = result_dict.get("restaurant") or {}
+        dishes = [
+            _compact_dish_for_llm(d)
+            for d in (result_dict.get("dishes") or [])[:15]
+            if isinstance(d, dict)
+        ]
+        payload = {
+            "restaurant": {
+                "id": rest.get("id"),
+                "name": rest.get("name"),
+                "cuisine": rest.get("cuisine"),
+                "is_open": rest.get("is_open"),
+                "estimated_eta_minutes": rest.get("estimated_eta_minutes"),
+                "description": rest.get("description"),
+            },
+            "total_dishes": result_dict.get("total_dishes", len(dishes)),
+            "safe_dishes_count": result_dict.get("safe_dishes_count", len(dishes)),
+            "closed_warning": result_dict.get("closed_warning"),
+            "dishes": dishes,
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+    return json.dumps(result_dict, ensure_ascii=False, separators=(",", ":"))
+
+
 def summarize_mcp_tool_result(
     tool_name: str,
     *,
@@ -321,7 +393,7 @@ class MCPToolBridge:
             duration_ms=duration_ms,
             summary=summary,
             structured_result=result_dict,
-            llm_content=json.dumps(result_dict, ensure_ascii=False),
+            llm_content=_serialize_result_for_llm(name, result_dict),
         )
 
 
