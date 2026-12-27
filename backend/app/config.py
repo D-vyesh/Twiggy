@@ -22,6 +22,25 @@ CITY_COORDINATES: dict[str, tuple[float, float]] = {
 
 DEFAULT_CITY = "Bengaluru"
 
+CITY_ALIASES: dict[str, str] = {
+    "bengaluru": "Bengaluru",
+    "bangalore": "Bengaluru",
+    "blr": "Bengaluru",
+    "mumbai": "Mumbai",
+    "bombay": "Mumbai",
+    "bom": "Mumbai",
+    "delhi": "Delhi",
+    "new delhi": "Delhi",
+    "ncr": "Delhi",
+    "delhi ncr": "Delhi",
+    "hyderabad": "Hyderabad",
+    "hyd": "Hyderabad",
+    "pune": "Pune",
+    "poona": "Pune",
+    "chennai": "Chennai",
+    "madras": "Chennai",
+}
+
 
 class Settings(BaseSettings):
     """Typed environment settings loaded from root or backend .env."""
@@ -36,6 +55,27 @@ class Settings(BaseSettings):
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    public_app_url: str = "http://localhost:5173"
+    allowed_oauth_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:8000,http://127.0.0.1:8000,"
+        "https://twiggy.divyesh.site,https://ttwiggy.divyesh.site"
+    )
+
+    # Google OAuth 2.0 (Authorization Code + PKCE)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+
+    # Resend transactional email OTP settings
+    resend_api_key: str = ""
+    resend_from_email: str = "Twiggy Genie <onboarding@resend.dev>"
+    auth_otp_ttl_minutes: int = 10
+    auth_otp_resend_cooldown_sec: int = 60
+    auth_otp_max_attempts: int = 5
+    auth_otp_hourly_limit: int = 6
+    auth_otp_secret: str = ""
+    auth_allow_direct_signup: bool | None = None
 
     # Default local zero-config SQLite file inside backend/
     database_url: str = f"sqlite+aiosqlite:///{(BACKEND_ROOT / 'twiggy.db').as_posix()}"
@@ -78,18 +118,60 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
+    @property
+    def allowed_oauth_origin_list(self) -> list[str]:
+        origins = [
+            origin.strip().rstrip("/")
+            for origin in self.allowed_oauth_origins.split(",")
+            if origin.strip()
+        ]
+        pub = self.public_app_url.strip().rstrip("/")
+        if pub and pub not in origins:
+            origins.insert(0, pub)
+        return origins
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_client_id.strip() and self.google_client_secret.strip())
+
+    @property
+    def resend_configured(self) -> bool:
+        return bool(self.resend_api_key.strip())
+
+    @property
+    def direct_signup_allowed(self) -> bool:
+        if self.auth_allow_direct_signup is not None:
+            return self.auth_allow_direct_signup
+        if self.resend_configured:
+            return False
+        return self.app_env.strip().lower() not in {"staging", "production"}
+
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
 
 
+def resolve_supported_city(city: str | None) -> str | None:
+    """Resolve a city name or common Indian alias into one of Twiggy's 6 supported cities."""
+    if not city:
+        return None
+    cleaned = " ".join(city.strip().lower().replace(",", " ").split())
+    if not cleaned:
+        return None
+    if cleaned in CITY_ALIASES:
+        return CITY_ALIASES[cleaned]
+    for canonical in CITY_COORDINATES:
+        if canonical.lower() == cleaned:
+            return canonical
+    return None
+
+
 def normalize_city_coords(city: str | None) -> tuple[str, float, float]:
     """Return canonical city name and default (lat, lng) coordinates."""
-    if city:
-        cleaned = city.strip().lower()
-        for canonical, coords in CITY_COORDINATES.items():
-            if canonical.lower() == cleaned:
-                return canonical, coords[0], coords[1]
+    canonical = resolve_supported_city(city)
+    if canonical is not None:
+        lat, lng = CITY_COORDINATES[canonical]
+        return canonical, lat, lng
     lat, lng = CITY_COORDINATES[DEFAULT_CITY]
     return DEFAULT_CITY, lat, lng

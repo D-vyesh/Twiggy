@@ -139,7 +139,11 @@ async def get_user_preferences(db: AsyncSession, user: User) -> UserPreferencesO
             continue
         rest_obj = dish_obj.restaurant
         diet_ok, diet_reason = check_diet_compatibility(user.diet, dish_obj)
-        conflicts = find_allergen_conflicts(user.allergens, dish_obj)
+        conflicts = find_allergen_conflicts(
+            user.allergens,
+            dish_obj,
+            custom_allergens=getattr(user, "custom_allergens", None),
+        )
         safe_for_user = diet_ok and len(conflicts) == 0
 
         notes: list[str] = []

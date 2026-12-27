@@ -1,16 +1,17 @@
-import { Compass, Receipt, Sparkles, Users, WifiOff } from "lucide-react";
+import { Compass, Receipt, Users, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { cn } from "../lib/cn";
 import { firstName } from "../lib/format";
 import { DIET_LABELS, type HealthStatus } from "../lib/types";
 import { Avatar, Logo } from "../components/ui/Food";
+import { GenieIcon } from "../components/ui/GenieLogo";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 
 export type WorkspaceTab = "genie" | "explore" | "group" | "orders";
 
 export const TAB_META: Record<WorkspaceTab, { label: string; icon: ReactNode }> = {
-  genie: { label: "Genie", icon: <Sparkles className="h-4 w-4" /> },
+  genie: { label: "Genie", icon: <GenieIcon className="h-4 w-4" /> },
   explore: { label: "Explore", icon: <Compass className="h-4 w-4" /> },
   group: { label: "Group", icon: <Users className="h-4 w-4" /> },
   orders: { label: "Orders", icon: <Receipt className="h-4 w-4" /> },
@@ -88,7 +89,7 @@ export function AppHeader({ tab, onTab, health, healthError, hasActiveOrder, onO
               className="flex items-center gap-2 rounded-2xl border border-stone-200/80 bg-white/80 py-1 pl-1 pr-1 transition hover:border-brand-300 hover:shadow-sm sm:pr-3 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-brand-500/40"
               aria-label="Open profile and guardrails"
             >
-              <Avatar name={user.name} size="sm" />
+              <Avatar name={user.name} src={user.avatar_url} size="sm" />
               <span className="hidden text-left leading-tight sm:block">
                 <span className="block text-[13px] font-bold text-stone-900 dark:text-white">{firstName(user.name)}</span>
                 <span className="block text-[10px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">

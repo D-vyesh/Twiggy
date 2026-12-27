@@ -19,6 +19,12 @@ from app.db.models import Base
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+_password_hash_nullable: bool = True
+
+
+def password_hash_is_nullable() -> bool:
+    """Return whether the active database's users.password_hash column allows NULL."""
+    return _password_hash_nullable
 
 
 def _prepare_database_url(raw_url: str) -> tuple[str, dict]:
@@ -75,6 +81,10 @@ def _ensure_additive_columns(sync_conn) -> None:
     """Idempotently add additive columns to pre-existing SQLite/PostgreSQL tables."""
     inspector = inspect(sync_conn)
     existing_tables = set(inspector.get_table_names())
+    dialect = sync_conn.dialect.name
+    json_type = "JSONB" if dialect == "postgresql" else "JSON"
+    bool_true = "TRUE" if dialect == "postgresql" else "1"
+
     for table_name in ("restaurants", "dishes"):
         if table_name not in existing_tables:
             continue
@@ -83,6 +93,50 @@ def _ensure_additive_columns(sync_conn) -> None:
             sync_conn.execute(
                 text(
                     f"ALTER TABLE {table_name} ADD COLUMN image_url VARCHAR(500) NOT NULL DEFAULT ''"
+                )
+            )
+
+    if "users" in existing_tables:
+        user_cols_meta = {col["name"]: col for col in inspector.get_columns("users")}
+        user_cols = set(user_cols_meta.keys())
+
+        additive_user_columns: list[tuple[str, str]] = [
+            ("email_verified", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("auth_provider", "VARCHAR(32) NOT NULL DEFAULT 'email'"),
+            ("google_sub", "VARCHAR(255)"),
+            ("avatar_url", "TEXT"),
+            ("onboarding_completed", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("onboarding_mode", "VARCHAR(16)"),
+            ("health_conditions", f"{json_type} NOT NULL DEFAULT '[]'"),
+            ("custom_allergens", f"{json_type} NOT NULL DEFAULT '[]'"),
+            ("spice_preference", "VARCHAR(16)"),
+            ("favorite_cuisines", f"{json_type} NOT NULL DEFAULT '[]'"),
+            ("disliked_ingredients", f"{json_type} NOT NULL DEFAULT '[]'"),
+            ("preferred_max_eta_minutes", "INTEGER"),
+            ("dietary_notes", "TEXT NOT NULL DEFAULT ''"),
+        ]
+        for col_name, col_ddl in additive_user_columns:
+            if col_name not in user_cols:
+                sync_conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_ddl}"))
+
+        # Allow Google-only users without a password on pre-existing PostgreSQL tables
+        global _password_hash_nullable
+        pw_col = user_cols_meta.get("password_hash")
+        if dialect == "postgresql" and pw_col is not None and not pw_col.get("nullable", True):
+            sync_conn.execute(text("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL"))
+            _password_hash_nullable = True
+        elif pw_col is not None:
+            _password_hash_nullable = bool(pw_col.get("nullable", True))
+
+        existing_indexes = {idx["name"] for idx in inspector.get_indexes("users")}
+        if (
+            "ix_users_google_sub" not in existing_indexes
+            and "ix_users_google_sub_unique" not in existing_indexes
+        ):
+            sync_conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub_unique "
+                    "ON users (google_sub) WHERE google_sub IS NOT NULL"
                 )
             )
 

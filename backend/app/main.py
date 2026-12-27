@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
+
+# Ensure .webp serves as image/webp even on Windows systems missing the registry entry
+mimetypes.add_type("image/webp", ".webp")
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +30,9 @@ from app.mcp_server import (
     MCPPathCORSMiddleware,
     build_mcp_http_app,
     create_mcp_server,
+    mcp_oauth_router,
 )
+from app.services.email_service import get_email_delivery_mode
 from app.services.errors import DomainError
 
 RESERVED_SPA_PREFIXES = ("api", "mcp", "health", "docs", "redoc", "openapi.json", ".well-known")
@@ -69,7 +75,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Twiggy Genie API",
-        version="0.4.0",
+        version="1.0.1",
         description="Twiggy Commerce API, Remote MCP Server (/mcp), and Genie Web Agent.",
         lifespan=lifespan,
     )
@@ -109,6 +115,8 @@ def create_app() -> FastAPI:
             "llm_provider": settings.llm_provider,
             "llm_model": settings.llm_model,
             "llm_configured": bool(settings.llm_api_key.strip()),
+            "resend_configured": settings.resend_configured,
+            "email_delivery_mode": get_email_delivery_mode(),
             "restaurants_count": int(rest_count),
             "open_restaurants_count": int(open_count),
             "closed_restaurants_count": int(rest_count - open_count),
@@ -126,6 +134,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(suggestions.router)
     app.include_router(group_orders.router)
+    app.include_router(mcp_oauth_router)
 
     # Mount Remote MCP Server directly at /mcp and /mcp/ (zero 307 redirects)
     app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))

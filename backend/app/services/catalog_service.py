@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import CITY_COORDINATES
+from app.config import CITY_COORDINATES, resolve_supported_city
 from app.db.models import Dish, Restaurant, User
 from app.schemas.commerce import DishOut, MenuOut, RestaurantOut
 from app.services.errors import NotFoundError
@@ -14,6 +14,7 @@ from app.services.eta_service import compute_distance_and_travel, compute_eta_fr
 from app.services.guardrails import (
     check_diet_compatibility,
     find_allergen_conflicts,
+    resolve_cuisine_filter,
     sanitize_restaurant_description,
 )
 
@@ -21,7 +22,8 @@ from app.services.guardrails import (
 def resolve_origin_for_city(user: User, target_city: str | None) -> tuple[float, float]:
     """Use user's exact coordinates for same-city requests; use city centroid for cross-city."""
     if target_city:
-        cleaned = target_city.strip().lower()
+        resolved = resolve_supported_city(target_city) or target_city.strip()
+        cleaned = resolved.lower()
         if cleaned and cleaned != user.city.strip().lower():
             for canonical, coords in CITY_COORDINATES.items():
                 if canonical.lower() == cleaned:
@@ -34,7 +36,11 @@ _resolve_search_origin = resolve_origin_for_city
 
 def _serialize_dish(dish: Dish, user: User, travel_minutes: int) -> DishOut:
     diet_ok, _ = check_diet_compatibility(user.diet, dish)
-    conflicts = find_allergen_conflicts(user.allergens, dish)
+    conflicts = find_allergen_conflicts(
+        user.allergens,
+        dish,
+        custom_allergens=getattr(user, "custom_allergens", None),
+    )
     eta = compute_eta_from_travel(dish.prep_minutes, travel_minutes)
     return DishOut(
         id=dish.id,
@@ -76,14 +82,16 @@ async def search_restaurants(
     limit: int = 20,
 ) -> list[RestaurantOut]:
     """Search restaurants with full filtering, Haversine ETA, and sanitized descriptions."""
-    target_city = (city or user.city).strip()
-    origin_lat, origin_lng = _resolve_search_origin(user, city)
+    raw_city = (city or user.city).strip()
+    target_city = resolve_supported_city(raw_city) or raw_city
+    resolved_cuisine = resolve_cuisine_filter(cuisine)
+    origin_lat, origin_lng = _resolve_search_origin(user, target_city if city else None)
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
 
     if target_city:
         stmt = stmt.where(Restaurant.city.ilike(target_city))
-    if cuisine:
-        stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
+    if resolved_cuisine:
+        stmt = stmt.where(Restaurant.cuisine.ilike(f"%{resolved_cuisine}%"))
     if price_band is not None:
         stmt = stmt.where(Restaurant.price_band == price_band)
     if max_price_band is not None:

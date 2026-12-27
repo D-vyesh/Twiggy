@@ -101,12 +101,28 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
           GCP_STAGING_SERVICE_NAME: ${{ vars.GCP_STAGING_SERVICE_NAME || 'twiggy-genie-staging' }}
           GCP_CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
+          PUBLIC_APP_URL: ${{ vars.STAGING_PUBLIC_APP_URL || 'https://ttwiggy.divyesh.site' }}
+          RESEND_FROM_EMAIL: ${{ vars.RESEND_FROM_EMAIL || 'Twiggy Genie <twiggy@divyesh.site>' }}
+          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET }}
+          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET }}
+          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME }}
           SHORT_SHA: ${{ github.sha }}
         run: |
           SHORT_COMMIT="${SHORT_SHA:0:7}"
           CLOUDSQL_FLAG=()
           if [ -n "$GCP_CLOUDSQL_INSTANCE" ]; then
             CLOUDSQL_FLAG=(--add-cloudsql-instances="$GCP_CLOUDSQL_INSTANCE")
+          fi
+
+          SECRETS="DATABASE_URL=twiggy-staging-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest"
+          if [ -n "$GCP_RESEND_API_KEY_SECRET" ]; then
+            SECRETS="${SECRETS},RESEND_API_KEY=${GCP_RESEND_API_KEY_SECRET}:latest"
+          fi
+          if [ -n "$GCP_GOOGLE_CLIENT_ID_SECRET" ]; then
+            SECRETS="${SECRETS},GOOGLE_CLIENT_ID=${GCP_GOOGLE_CLIENT_ID_SECRET}:latest"
+          fi
+          if [ -n "$GCP_GOOGLE_CLIENT_SECRET_NAME" ]; then
+            SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=${GCP_GOOGLE_CLIENT_SECRET_NAME}:latest"
           fi
 
           gcloud run deploy "$GCP_STAGING_SERVICE_NAME" \
@@ -120,8 +136,8 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite" \
-            --set-secrets="DATABASE_URL=twiggy-staging-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest" \
+            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite,PUBLIC_APP_URL=${PUBLIC_APP_URL},RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}" \
+            --set-secrets="$SECRETS" \
             --labels="branch=staging,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
             --quiet
@@ -173,12 +189,28 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
           GCP_SERVICE_NAME: ${{ vars.GCP_SERVICE_NAME || 'twiggy-genie' }}
           GCP_CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
+          PUBLIC_APP_URL: ${{ vars.PROD_PUBLIC_APP_URL || 'https://twiggy.divyesh.site' }}
+          RESEND_FROM_EMAIL: ${{ vars.RESEND_FROM_EMAIL || 'Twiggy Genie <twiggy@divyesh.site>' }}
+          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET }}
+          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET }}
+          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME }}
           SHORT_SHA: ${{ github.sha }}
         run: |
           SHORT_COMMIT="${SHORT_SHA:0:7}"
           CLOUDSQL_FLAG=()
           if [ -n "$GCP_CLOUDSQL_INSTANCE" ]; then
             CLOUDSQL_FLAG=(--add-cloudsql-instances="$GCP_CLOUDSQL_INSTANCE")
+          fi
+
+          SECRETS="DATABASE_URL=twiggy-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest"
+          if [ -n "$GCP_RESEND_API_KEY_SECRET" ]; then
+            SECRETS="${SECRETS},RESEND_API_KEY=${GCP_RESEND_API_KEY_SECRET}:latest"
+          fi
+          if [ -n "$GCP_GOOGLE_CLIENT_ID_SECRET" ]; then
+            SECRETS="${SECRETS},GOOGLE_CLIENT_ID=${GCP_GOOGLE_CLIENT_ID_SECRET}:latest"
+          fi
+          if [ -n "$GCP_GOOGLE_CLIENT_SECRET_NAME" ]; then
+            SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=${GCP_GOOGLE_CLIENT_SECRET_NAME}:latest"
           fi
 
           gcloud run deploy "$GCP_SERVICE_NAME" \
@@ -192,8 +224,8 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=production,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite" \
-            --set-secrets="DATABASE_URL=twiggy-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest" \
+            --set-env-vars="APP_ENV=production,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite,PUBLIC_APP_URL=${PUBLIC_APP_URL},RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}" \
+            --set-secrets="$SECRETS" \
             --labels="branch=main,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
             --quiet

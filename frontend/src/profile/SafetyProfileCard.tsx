@@ -1,7 +1,12 @@
-import { Ban, IndianRupee, MapPin, Pencil, ShieldCheck } from "lucide-react";
+import { Ban, Flame, HeartPulse, IndianRupee, MapPin, Pencil, ShieldCheck, Utensils } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { formatINR } from "../lib/format";
-import { allergenLabel, DIET_OPTIONS } from "../lib/types";
+import {
+  allergenLabel,
+  DIET_OPTIONS,
+  healthConditionLabel,
+  spiceLabel,
+} from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { DietIcon } from "./Pickers";
 
@@ -10,6 +15,9 @@ export function SafetyProfileCard({ onEdit }: { onEdit: () => void }) {
   if (!user) return null;
 
   const dietMeta = DIET_OPTIONS.find((d) => d.value === user.diet);
+  const customAllergens = user.custom_allergens ?? [];
+  const healthConditions = user.health_conditions ?? [];
+  const favoriteCuisines = user.favorite_cuisines ?? [];
 
   return (
     <section className="card p-5">
@@ -60,11 +68,16 @@ export function SafetyProfileCard({ onEdit }: { onEdit: () => void }) {
           <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-400">
             <Ban className="h-3 w-3 text-red-500" /> Blocked allergens
           </div>
-          {user.allergens.length > 0 ? (
+          {user.allergens.length > 0 || customAllergens.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {user.allergens.map((a) => (
                 <Badge key={a} tone="danger">
                   ✕ {allergenLabel(a)}
+                </Badge>
+              ))}
+              {customAllergens.map((a) => (
+                <Badge key={`custom-${a}`} tone="danger">
+                  ✕ {a}
                 </Badge>
               ))}
             </div>
@@ -74,6 +87,39 @@ export function SafetyProfileCard({ onEdit }: { onEdit: () => void }) {
             </p>
           )}
         </div>
+
+        {healthConditions.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-400">
+              <HeartPulse className="h-3 w-3 text-violet-500" /> Health &amp; wellness
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {healthConditions.map((h) => (
+                <Badge key={h} tone="info">
+                  {healthConditionLabel(h)}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(user.spice_preference || favoriteCuisines.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-stone-200/70 pt-2.5 dark:border-white/[0.06]">
+            {user.spice_preference && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-200">
+                <Flame className="h-3 w-3" /> {spiceLabel(user.spice_preference)}
+              </span>
+            )}
+            {favoriteCuisines.slice(0, 3).map((c) => (
+              <span
+                key={c}
+                className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-700 dark:bg-white/10 dark:text-stone-200"
+              >
+                <Utensils className="h-2.5 w-2.5 text-brand-500" /> {c}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

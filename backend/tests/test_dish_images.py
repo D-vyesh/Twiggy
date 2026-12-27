@@ -185,10 +185,11 @@ async def test_image_urls_exposed_across_rest_endpoints_and_static_serving(
     assert len(menu["dishes"]) == 25
     assert all(d["image_url"].startswith("/images/dishes/") for d in menu["dishes"])
 
-    # 3. Static /images mount serves actual WebP bytes
+    # 3. Static /images mount serves actual WebP bytes with proper image/webp MIME type
     sample_url = menu["dishes"][0]["image_url"]
     img_resp = await client.get(sample_url)
     assert img_resp.status_code == 200
+    assert "image/webp" in img_resp.headers.get("content-type", "")
     assert img_resp.content[:4] == b"RIFF" and img_resp.content[8:12] == b"WEBP"
 
     # 4. Cart -> Preview -> Order -> Preferences all carry dish image_url

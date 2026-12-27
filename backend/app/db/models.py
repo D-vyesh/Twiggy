@@ -40,7 +40,8 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Nullable for Google OAuth-only accounts until they optionally set a password
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False, default="Twiggy User")
     city: Mapped[str] = mapped_column(String(64), nullable=False, default="Bengaluru")
     address: Mapped[str] = mapped_column(Text, nullable=False, default="Indiranagar, Bengaluru")
@@ -51,6 +52,26 @@ class User(Base):
     allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     default_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
     is_eval_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # Auth provider & verification metadata
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auth_provider: Mapped[str] = mapped_column(String(32), nullable=False, default="email")
+    google_sub: Mapped[str | None] = mapped_column(
+        String(255), unique=True, index=True, nullable=True
+    )
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Post-registration onboarding & expanded food/health preferences
+    onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    onboarding_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    health_conditions: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    custom_allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    spice_preference: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    favorite_cuisines: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    disliked_ingredients: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    preferred_max_eta_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dietary_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     sessions: Mapped[list[SessionToken]] = relationship(
@@ -60,6 +81,55 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     orders: Mapped[list[Order]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class EmailOtpVerification(Base):
+    """Salted HMAC-hashed 6-digit OTP challenge for email verification and password reset."""
+
+    __tablename__ = "email_otp_verifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    # Purpose: "signup" | "password_reset"
+    purpose: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    otp_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    otp_salt: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Stores hashed password + optional name during signup so no unverified user squats on email
+    pending_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OAuthState(Base):
+    """Short-lived PKCE + CSRF state for stateless multi-instance Google OAuth 2.0 flows."""
+
+    __tablename__ = "oauth_states"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    nonce_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    redirect_origin: Mapped[str] = mapped_column(String(255), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OAuthExchangeCode(Base):
+    """60-second single-use code exchanged by the SPA so bearer tokens never appear in URLs."""
+
+    __tablename__ = "oauth_exchange_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    is_new_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SessionToken(Base):
@@ -313,3 +383,58 @@ class GroupOrderItem(Base):
     group_order: Mapped[GroupOrder] = relationship(back_populates="items")
     added_by: Mapped[User] = relationship()
     dish: Mapped[Dish] = relationship()
+
+
+class McpOAuthClient(Base):
+    """Dynamically registered OAuth 2.1 client for remote MCP (Claude, Cursor, mcp-remote)."""
+
+    __tablename__ = "mcp_oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    client_secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    client_name: Mapped[str] = mapped_column(String(200), nullable=False, default="MCP Client")
+    redirect_uris: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    grant_types: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    response_types: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    token_endpoint_auth_method: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="none"
+    )
+    scope: Mapped[str] = mapped_column(String(255), nullable=False, default="mcp:tools")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class McpOAuthCode(Base):
+    """Short-lived single-use PKCE authorization code for remote MCP OAuth 2.1."""
+
+    __tablename__ = "mcp_oauth_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    redirect_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    code_challenge: Mapped[str] = mapped_column(String(128), nullable=False)
+    code_challenge_method: Mapped[str] = mapped_column(String(16), nullable=False, default="S256")
+    scope: Mapped[str] = mapped_column(String(255), nullable=False, default="mcp:tools")
+    resource: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class McpOAuthRefreshToken(Base):
+    """Hashed rotating refresh token for persistent Claude & Cursor MCP sessions."""
+
+    __tablename__ = "mcp_oauth_refresh_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    scope: Mapped[str] = mapped_column(String(255), nullable=False, default="mcp:tools")
+    resource: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

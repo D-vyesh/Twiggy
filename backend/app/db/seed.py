@@ -146,6 +146,9 @@ async def seed_database(session: AsyncSession, data_dir: Path | None = None) -> 
                     allergens=list(demo["allergens"]),
                     default_budget=demo["default_budget"],
                     is_eval_user=False,
+                    email_verified=True,
+                    auth_provider="email",
+                    onboarding_completed=True,
                 )
             )
 

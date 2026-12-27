@@ -732,10 +732,10 @@ async def test_mcp_concurrent_per_user_isolation(mcp_app: FastAPI) -> None:
 
 
 @pytest.mark.asyncio
-async def test_well_known_discovery_returns_json_404_not_spa_html(
+async def test_well_known_discovery_returns_json_not_spa_html(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_db: str
 ) -> None:
-    """/.well-known/* must return JSON 404 (never 200 text/html) when SERVE_FRONTEND=true."""
+    """/.well-known/* must serve OAuth 2.1 JSON metadata and JSON 404 (never SPA HTML)."""
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
     (dist_dir / "index.html").write_text("<!doctype html><html><body>SPA</body></html>", encoding="utf-8")
@@ -752,17 +752,35 @@ async def test_well_known_discovery_returns_json_404_not_spa_html(
             assert spa_resp.status_code == 200
             assert "text/html" in spa_resp.headers.get("content-type", "")
 
-            for well_known_path in (
+            for pr_path in (
                 "/.well-known/oauth-protected-resource",
                 "/.well-known/oauth-protected-resource/mcp",
+            ):
+                resp = await ac.get(pr_path)
+                assert resp.status_code == 200, f"{pr_path} returned {resp.status_code}"
+                assert "application/json" in resp.headers.get("content-type", "")
+                assert "text/html" not in resp.headers.get("content-type", "")
+                body = resp.json()
+                assert body["resource"] == "http://testserver/mcp"
+                assert body["authorization_servers"] == ["http://testserver"]
+
+            for as_path in (
                 "/.well-known/oauth-authorization-server",
                 "/.well-known/openid-configuration",
             ):
-                resp = await ac.get(well_known_path)
-                assert resp.status_code == 404, f"{well_known_path} returned {resp.status_code}"
+                resp = await ac.get(as_path)
+                assert resp.status_code == 200, f"{as_path} returned {resp.status_code}"
                 assert "application/json" in resp.headers.get("content-type", "")
-                assert "text/html" not in resp.headers.get("content-type", "")
-                assert resp.json() == {"detail": "Not Found"}
+                body = resp.json()
+                assert body["issuer"] == "http://testserver"
+                assert body["registration_endpoint"] == "http://testserver/api/mcp/oauth/register"
+                assert "S256" in body["code_challenge_methods_supported"]
+
+            # Unknown /.well-known/* paths still return JSON 404 (never SPA HTML)
+            unknown_resp = await ac.get("/.well-known/unknown-probe")
+            assert unknown_resp.status_code == 404
+            assert "application/json" in unknown_resp.headers.get("content-type", "")
+            assert unknown_resp.json() == {"detail": "Not Found"}
     finally:
         monkeypatch.delenv("SERVE_FRONTEND", raising=False)
         monkeypatch.delenv("FRONTEND_DIST_DIR", raising=False)

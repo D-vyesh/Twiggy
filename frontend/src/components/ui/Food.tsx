@@ -159,7 +159,18 @@ export function Rating({ value, className }: { value: number; className?: string
   );
 }
 
-export function Avatar({ name, size = "md", className }: { name: string; size?: "sm" | "md" | "lg"; className?: string }) {
+export function Avatar({
+  name,
+  src,
+  size = "md",
+  className,
+}: {
+  name: string;
+  src?: string | null;
+  size?: "sm" | "md" | "lg";
+  className?: string;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
   const initials = name
     .replace(/\(.*?\)/g, "")
     .trim()
@@ -168,6 +179,23 @@ export function Avatar({ name, size = "md", className }: { name: string; size?: 
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("") || "T";
   const dims = size === "sm" ? "h-7 w-7 text-[11px]" : size === "lg" ? "h-16 w-16 text-xl" : "h-9 w-9 text-sm";
+
+  if (src && !imgFailed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={cn(
+          "inline-block shrink-0 rounded-full object-cover ring-2 ring-white dark:ring-night-800",
+          dims,
+          className
+        )}
+      />
+    );
+  }
+
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-brand-gradient font-display font-bold text-white ring-2 ring-white dark:ring-night-800", dims, className)}>
       {initials}
