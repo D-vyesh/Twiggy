@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish a GitHub Release for (e.g. v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify, Build & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies and build tools
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" build
+
+      - name: Lint and test backend
+        working-directory: backend
+        run: |
+          ruff check app tests
+          pytest -v
+
+      - name: Validate evals dataset (dry run)
+        run: python evals/eval.py --dry-run
+
+      - name: Build backend distribution artifacts
+        working-directory: backend
+        run: python -m build
+
+      - name: Build frontend bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Stage release artifacts
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p release-assets
+          cp backend/dist/*.whl backend/dist/*.tar.gz release-assets/
+          tar -czf "release-assets/twiggy-genie-frontend-${TAG_NAME}.tar.gz" -C frontend/dist .
+
+      - name: Extract release notes from RELEASE.md
+        id: notes
+        shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          python - << 'EOF'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["TAG_NAME"]
+          version = tag.lstrip("v")
+          notes_path = Path("/tmp/release_notes.md")
+
+          body = ""
+          for candidate in (Path("RELEASE.md"), Path("CHANGELOG.md")):
+              if candidate.exists():
+                  text = candidate.read_text(encoding="utf-8")
+                  pattern = re.compile(
+                      rf"^## \[v?{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+                      flags=re.MULTILINE | re.DOTALL,
+                  )
+                  match = pattern.search(text)
+                  if match:
+                      body = re.sub(r"\n+---\s*$", "", match.group(1)).strip()
+                      break
+
+          if not body:
+              body = f"Release {tag} of Twiggy Genie."
+
+          notes_path.write_text(body + "\n", encoding="utf-8")
+          print(f"Prepared release notes for {tag} ({len(body)} chars).")
+          EOF
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.notes.outputs.tag }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" \
+              --title "Twiggy Genie $TAG_NAME" \
+              --notes-file /tmp/release_notes.md \
+              --latest
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --title "Twiggy Genie $TAG_NAME" \
+              --notes-file /tmp/release_notes.md \
+              --latest
+          fi
