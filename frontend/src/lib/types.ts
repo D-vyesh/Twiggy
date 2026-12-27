@@ -385,3 +385,90 @@ export interface ContextualSuggestions {
   suggested_dishes: SuggestedDish[];
   suggested_prompts: string[];
 }
+
+/* ------------------------ Group Orders (B3) ------------------------ */
+
+export type GroupSafetyMode = "shared_strict" | "individual";
+export type GroupStatus = "OPEN" | "PLACED" | "CANCELLED";
+
+export interface GroupMember {
+  user_id: string;
+  name: string;
+  diet: DietType;
+  allergens: string[];
+  role: "host" | "member";
+  joined_at: string;
+  item_count: number;
+  subtotal: number;
+}
+
+export interface GroupItem {
+  id: string;
+  dish_id: string;
+  dish_name: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  added_by_user_id: string;
+  added_by_name: string;
+  is_safe: boolean;
+  conflict_reason: string | null;
+}
+
+export interface GroupOrder {
+  id: string;
+  share_code: string;
+  title: string;
+  status: GroupStatus;
+  safety_mode: GroupSafetyMode;
+  host_user_id: string;
+  host_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_city: string;
+  restaurant_cuisine: string;
+  restaurant_is_open: boolean;
+  delivery_address: string;
+  merged_diet: DietType;
+  merged_allergens: string[];
+  members: GroupMember[];
+  items: GroupItem[];
+  item_count: number;
+  subtotal: number;
+  estimated_eta_minutes: number;
+  requires_high_value_confirm: boolean;
+  has_conflicts: boolean;
+  conflict_count: number;
+  is_member: boolean;
+  is_host: boolean;
+  placed_order_id: string | null;
+  placed_order: Order | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GroupOrderPreview {
+  confirmation_id: string;
+  expires_at: string;
+  share_code: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  delivery_address: string;
+  merged_diet: DietType;
+  merged_allergens: string[];
+  member_count: number;
+  items: GroupItem[];
+  total_amount: number;
+  eta_minutes: number;
+  requires_high_value_confirm: boolean;
+  high_value_warning: string | null;
+}
+
+export interface GroupOrderPlaced {
+  group_order: GroupOrder;
+  order: Order;
+}

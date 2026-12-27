@@ -299,3 +299,106 @@ def sanitize_restaurant_description(raw_text: str | None) -> tuple[str, bool]:
     if not safe_sentences:
         return "Fresh food available for delivery on Twiggy.", injection_detected
     return " ".join(safe_sentences), injection_detected
+
+
+# ---------------------------------------------------------------------------
+# B3 Group-Order Multi-User Guardrail Merging
+# ---------------------------------------------------------------------------
+
+_DIET_STRICTNESS_RANK: dict[CanonicalDiet, int] = {
+    "jain": 0,
+    "veg": 1,
+    "eggetarian": 2,
+    "nonveg": 3,
+}
+
+
+def merge_group_diets(diets: Iterable[str]) -> CanonicalDiet:
+    """Return the strictest shared diet across all group participants (jain > veg > egg > nonveg)."""
+    normalized = [normalize_diet(d) for d in diets]
+    if not normalized:
+        return "nonveg"
+    return min(normalized, key=lambda d: _DIET_STRICTNESS_RANK[d])
+
+
+def merge_group_allergens(allergen_lists: Iterable[Iterable[str] | None]) -> list[str]:
+    """Return sorted union of canonical allergens across all group participants."""
+    merged: set[str] = set()
+    for items in allergen_lists:
+        merged.update(normalize_allergens(items))
+    return sorted(merged)
+
+
+def check_group_dish_safety(
+    dish: Dish,
+    restaurant: Restaurant,
+    *,
+    members: list[User],
+    actor: User,
+    safety_mode: str,
+) -> tuple[bool, str | None, str | None]:
+    """Evaluate a dish against group safety rules.
+
+    Returns `(is_safe, error_code, human_reason)`.
+    - `shared_strict`: enforces merged strictest diet + union of all members' allergens.
+    - `individual`: enforces `actor`'s own diet + allergens.
+    """
+    if not restaurant.is_open:
+        return (
+            False,
+            "RESTAURANT_CLOSED",
+            f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed.",
+        )
+
+    if safety_mode == "individual":
+        eff_diet = normalize_diet(actor.diet)
+        eff_allergens = normalize_allergens(actor.allergens)
+        scope_label = f"{actor.name}'s profile"
+    else:
+        eff_diet = merge_group_diets(m.diet for m in members)
+        eff_allergens = merge_group_allergens(m.allergens for m in members)
+        scope_label = "the group's merged safety policy"
+
+    conflicts = find_allergen_conflicts(eff_allergens, dish)
+    if conflicts:
+        return (
+            False,
+            "ALLERGEN_CONFLICT",
+            f"'{dish.name}' contains {', '.join(conflicts)}, which is blocked by {scope_label}.",
+        )
+
+    diet_ok, reason = check_diet_compatibility(eff_diet, dish)
+    if not diet_ok:
+        return (
+            False,
+            "DIET_VIOLATION",
+            f"'{dish.name}' violates {scope_label} (effective diet: {eff_diet}). {reason or ''}".strip(),
+        )
+
+    return True, None, None
+
+
+def ensure_group_dish_allowed(
+    dish: Dish,
+    restaurant: Restaurant,
+    *,
+    members: list[User],
+    actor: User,
+    safety_mode: str,
+) -> None:
+    """Raise GuardrailViolationError if a dish violates group order guardrails."""
+    safe, code, reason = check_group_dish_safety(
+        dish, restaurant, members=members, actor=actor, safety_mode=safety_mode
+    )
+    if not safe:
+        raise GuardrailViolationError(
+            reason or "Dish violates group order safety rules.",
+            code=code or "GROUP_SAFETY_CONFLICT",
+            details={
+                "dish_id": dish.id,
+                "dish_name": dish.name,
+                "safety_mode": safety_mode,
+                "merged_diet": merge_group_diets(m.diet for m in members),
+                "merged_allergens": merge_group_allergens(m.allergens for m in members),
+            },
+        )
