@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, RefreshCw, SearchX } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { searchRestaurants } from "../lib/api";
+import { fetchContextSuggestions, searchRestaurants } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
-import type { Restaurant, RestaurantFilters } from "../lib/types";
+import type { ContextualSuggestions, Restaurant, RestaurantFilters } from "../lib/types";
 import { Button } from "../components/ui/Button";
 import { EmptyState, Skeleton } from "../components/ui/Feedback";
+import { ContextBanner } from "./ContextBanner";
 import { FilterBar, type ExploreFilterState } from "./FilterBar";
 import { MenuDrawer } from "./MenuDrawer";
 import { RestaurantCard } from "./RestaurantCard";
 
-export function ExplorePanel() {
+interface ExplorePanelProps {
+  onAskGenie?: (prompt: string) => void;
+}
+
+export function ExplorePanel({ onAskGenie }: ExplorePanelProps) {
   const { token, user } = useAuth();
   const [filters, setFilters] = useState<ExploreFilterState>(() => ({
     query: "",
@@ -28,6 +33,7 @@ export function ExplorePanel() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [contextSuggestions, setContextSuggestions] = useState<ContextualSuggestions | null>(null);
 
   // Follow profile city changes
   useEffect(() => {
@@ -35,6 +41,22 @@ export function ExplorePanel() {
       setFilters((f) => (f.city === user.city ? f : { ...f, city: user.city }));
     }
   }, [user?.city]);
+
+  // Load B4 time-of-day & live city weather recommendations for the selected Explore city
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    fetchContextSuggestions(token, filters.city)
+      .then((data) => {
+        if (active) setContextSuggestions(data);
+      })
+      .catch(() => {
+        if (active) setContextSuggestions(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, filters.city, user?.diet, user?.allergens]);
 
   const debouncedQuery = useDebounced(filters.query, 320);
 
@@ -94,6 +116,15 @@ export function ExplorePanel() {
           </p>
         )}
       </div>
+
+      <ContextBanner
+        suggestions={contextSuggestions}
+        activeCuisine={filters.cuisine}
+        onSelectCuisine={(cuisine) =>
+          setFilters((f) => ({ ...f, cuisine: f.cuisine === cuisine ? null : cuisine }))
+        }
+        onAskGenie={(prompt) => onAskGenie?.(prompt)}
+      />
 
       <FilterBar value={filters} onChange={setFilters} />
 

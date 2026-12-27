@@ -4,16 +4,28 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from app.config import get_settings
 from app.db.seed import seed_database
 from app.db.session import dispose_db, get_session_factory, init_db
 from app.main import create_app
+from app.services.context_service import clear_weather_cache
+
+
+@pytest.fixture(autouse=True)
+def disable_live_weather_in_tests(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep automated tests offline & deterministic unless a test explicitly enables Open-Meteo."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "weather_fetch_enabled", False)
+    clear_weather_cache()
+    yield
+    clear_weather_cache()
 
 
 @pytest.fixture(scope="session")
