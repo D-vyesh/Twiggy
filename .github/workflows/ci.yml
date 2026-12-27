@@ -102,10 +102,14 @@ jobs:
           GCP_STAGING_SERVICE_NAME: ${{ vars.GCP_STAGING_SERVICE_NAME || 'twiggy-genie-staging' }}
           GCP_CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
           PUBLIC_APP_URL: ${{ vars.STAGING_PUBLIC_APP_URL || 'https://ttwiggy.divyesh.site' }}
+          CORS_ORIGINS: ${{ vars.STAGING_CORS_ORIGINS || 'https://ttwiggy.divyesh.site' }}
+          ALLOWED_OAUTH_ORIGINS: ${{ vars.STAGING_ALLOWED_OAUTH_ORIGINS || 'https://ttwiggy.divyesh.site' }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/' }}
           RESEND_FROM_EMAIL: ${{ vars.RESEND_FROM_EMAIL || 'Twiggy Genie <twiggy@divyesh.site>' }}
-          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET }}
-          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET }}
-          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME }}
+          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET || 'twiggy-resend-api-key' }}
+          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET || 'twiggy-google-client-id' }}
+          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME || 'twiggy-google-client-secret' }}
+          GCP_AUTH_OTP_SECRET_NAME: ${{ vars.GCP_AUTH_OTP_SECRET_NAME || 'twiggy-auth-otp-secret' }}
           SHORT_SHA: ${{ github.sha }}
         run: |
           SHORT_COMMIT="${SHORT_SHA:0:7}"
@@ -124,6 +128,34 @@ jobs:
           if [ -n "$GCP_GOOGLE_CLIENT_SECRET_NAME" ]; then
             SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=${GCP_GOOGLE_CLIENT_SECRET_NAME}:latest"
           fi
+          if [ -n "$GCP_AUTH_OTP_SECRET_NAME" ]; then
+            SECRETS="${SECRETS},AUTH_OTP_SECRET=${GCP_AUTH_OTP_SECRET_NAME}:latest"
+          fi
+
+          python3 - << 'EOF'
+          import json, os
+          env_vars = {
+              "APP_ENV": "staging",
+              "AUTO_SEED_ON_STARTUP": "true",
+              "SERVE_FRONTEND": "true",
+              "LLM_PROVIDER": "gemini",
+              "LLM_BASE_URL": os.environ["LLM_BASE_URL"],
+              "LLM_MODEL": "gemini-3.5-flash-lite",
+              "PUBLIC_APP_URL": os.environ["PUBLIC_APP_URL"],
+              "CORS_ORIGINS": os.environ["CORS_ORIGINS"],
+              "ALLOWED_OAUTH_ORIGINS": os.environ["ALLOWED_OAUTH_ORIGINS"],
+              "RESEND_FROM_EMAIL": os.environ["RESEND_FROM_EMAIL"],
+              "WEATHER_FETCH_ENABLED": "true",
+              "CONFIRMATION_TTL_MINUTES": "10",
+              "AUTH_OTP_TTL_MINUTES": "10",
+              "AUTH_OTP_RESEND_COOLDOWN_SEC": "60",
+              "AUTH_OTP_MAX_ATTEMPTS": "5",
+              "AUTH_OTP_HOURLY_LIMIT": "6",
+          }
+          with open("/tmp/cloudrun-staging-env.yaml", "w", encoding="utf-8") as fh:
+              for key, value in env_vars.items():
+                  fh.write(f"{key}: {json.dumps(value)}\n")
+          EOF
 
           gcloud run deploy "$GCP_STAGING_SERVICE_NAME" \
             --project="$GCP_PROJECT_ID" \
@@ -136,13 +168,13 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite,PUBLIC_APP_URL=${PUBLIC_APP_URL},RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}" \
+            --env-vars-file=/tmp/cloudrun-staging-env.yaml \
             --set-secrets="$SECRETS" \
             --labels="branch=staging,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
             --quiet
 
-      - name: Verify live staging /health endpoint
+      - name: Verify live staging /health & /api/auth/providers
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
@@ -153,8 +185,23 @@ jobs:
             --region="$GCP_REGION" \
             --format='value(status.url)')"
           echo "Deployed Staging URL: $SERVICE_URL"
-          curl -fsS "$SERVICE_URL/health"
-          echo ""
+          HEALTH_JSON="$(curl -fsS "$SERVICE_URL/health")"
+          echo "Health: $HEALTH_JSON"
+          PROVIDERS_JSON="$(curl -fsS "$SERVICE_URL/api/auth/providers")"
+          echo "Auth Providers: $PROVIDERS_JSON"
+          HEALTH_JSON="$HEALTH_JSON" PROVIDERS_JSON="$PROVIDERS_JSON" python3 - << 'EOF'
+          import json, os
+          h = json.loads(os.environ["HEALTH_JSON"])
+          p = json.loads(os.environ["PROVIDERS_JSON"])
+          assert h.get("status") == "ok", f"Unexpected /health status: {h}"
+          assert h.get("llm_configured") is True, f"LLM not configured: {h}"
+          assert h.get("resend_configured") is True, f"Resend not configured: {h}"
+          assert h.get("email_delivery_mode") == "resend", f"Email mode not resend: {h}"
+          assert p.get("google_enabled") is True, f"Google OAuth not enabled: {p}"
+          assert p.get("resend_configured") is True, f"Resend not enabled in providers: {p}"
+          assert p.get("direct_signup_allowed") is False, f"Direct signup should be disabled: {p}"
+          print("Live staging health & auth provider assertions passed.")
+          EOF
 
   deploy-prod:
     name: deploy-prod (Cloud Run)
@@ -190,10 +237,14 @@ jobs:
           GCP_SERVICE_NAME: ${{ vars.GCP_SERVICE_NAME || 'twiggy-genie' }}
           GCP_CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
           PUBLIC_APP_URL: ${{ vars.PROD_PUBLIC_APP_URL || 'https://twiggy.divyesh.site' }}
+          CORS_ORIGINS: ${{ vars.PROD_CORS_ORIGINS || 'https://twiggy.divyesh.site' }}
+          ALLOWED_OAUTH_ORIGINS: ${{ vars.PROD_ALLOWED_OAUTH_ORIGINS || 'https://twiggy.divyesh.site' }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/' }}
           RESEND_FROM_EMAIL: ${{ vars.RESEND_FROM_EMAIL || 'Twiggy Genie <twiggy@divyesh.site>' }}
-          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET }}
-          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET }}
-          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME }}
+          GCP_RESEND_API_KEY_SECRET: ${{ vars.GCP_RESEND_API_KEY_SECRET || 'twiggy-resend-api-key' }}
+          GCP_GOOGLE_CLIENT_ID_SECRET: ${{ vars.GCP_GOOGLE_CLIENT_ID_SECRET || 'twiggy-google-client-id' }}
+          GCP_GOOGLE_CLIENT_SECRET_NAME: ${{ vars.GCP_GOOGLE_CLIENT_SECRET_NAME || 'twiggy-google-client-secret' }}
+          GCP_AUTH_OTP_SECRET_NAME: ${{ vars.GCP_AUTH_OTP_SECRET_NAME || 'twiggy-auth-otp-secret' }}
           SHORT_SHA: ${{ github.sha }}
         run: |
           SHORT_COMMIT="${SHORT_SHA:0:7}"
@@ -212,6 +263,34 @@ jobs:
           if [ -n "$GCP_GOOGLE_CLIENT_SECRET_NAME" ]; then
             SECRETS="${SECRETS},GOOGLE_CLIENT_SECRET=${GCP_GOOGLE_CLIENT_SECRET_NAME}:latest"
           fi
+          if [ -n "$GCP_AUTH_OTP_SECRET_NAME" ]; then
+            SECRETS="${SECRETS},AUTH_OTP_SECRET=${GCP_AUTH_OTP_SECRET_NAME}:latest"
+          fi
+
+          python3 - << 'EOF'
+          import json, os
+          env_vars = {
+              "APP_ENV": "production",
+              "AUTO_SEED_ON_STARTUP": "true",
+              "SERVE_FRONTEND": "true",
+              "LLM_PROVIDER": "gemini",
+              "LLM_BASE_URL": os.environ["LLM_BASE_URL"],
+              "LLM_MODEL": "gemini-3.5-flash-lite",
+              "PUBLIC_APP_URL": os.environ["PUBLIC_APP_URL"],
+              "CORS_ORIGINS": os.environ["CORS_ORIGINS"],
+              "ALLOWED_OAUTH_ORIGINS": os.environ["ALLOWED_OAUTH_ORIGINS"],
+              "RESEND_FROM_EMAIL": os.environ["RESEND_FROM_EMAIL"],
+              "WEATHER_FETCH_ENABLED": "true",
+              "CONFIRMATION_TTL_MINUTES": "10",
+              "AUTH_OTP_TTL_MINUTES": "10",
+              "AUTH_OTP_RESEND_COOLDOWN_SEC": "60",
+              "AUTH_OTP_MAX_ATTEMPTS": "5",
+              "AUTH_OTP_HOURLY_LIMIT": "6",
+          }
+          with open("/tmp/cloudrun-prod-env.yaml", "w", encoding="utf-8") as fh:
+              for key, value in env_vars.items():
+                  fh.write(f"{key}: {json.dumps(value)}\n")
+          EOF
 
           gcloud run deploy "$GCP_SERVICE_NAME" \
             --project="$GCP_PROJECT_ID" \
@@ -224,13 +303,13 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=production,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite,PUBLIC_APP_URL=${PUBLIC_APP_URL},RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL}" \
+            --env-vars-file=/tmp/cloudrun-prod-env.yaml \
             --set-secrets="$SECRETS" \
             --labels="branch=main,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
             --quiet
 
-      - name: Verify live /health endpoint
+      - name: Verify live prod /health & /api/auth/providers
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
@@ -241,5 +320,20 @@ jobs:
             --region="$GCP_REGION" \
             --format='value(status.url)')"
           echo "Deployed URL: $SERVICE_URL"
-          curl -fsS "$SERVICE_URL/health"
-          echo ""
+          HEALTH_JSON="$(curl -fsS "$SERVICE_URL/health")"
+          echo "Health: $HEALTH_JSON"
+          PROVIDERS_JSON="$(curl -fsS "$SERVICE_URL/api/auth/providers")"
+          echo "Auth Providers: $PROVIDERS_JSON"
+          HEALTH_JSON="$HEALTH_JSON" PROVIDERS_JSON="$PROVIDERS_JSON" python3 - << 'EOF'
+          import json, os
+          h = json.loads(os.environ["HEALTH_JSON"])
+          p = json.loads(os.environ["PROVIDERS_JSON"])
+          assert h.get("status") == "ok", f"Unexpected /health status: {h}"
+          assert h.get("llm_configured") is True, f"LLM not configured: {h}"
+          assert h.get("resend_configured") is True, f"Resend not configured: {h}"
+          assert h.get("email_delivery_mode") == "resend", f"Email mode not resend: {h}"
+          assert p.get("google_enabled") is True, f"Google OAuth not enabled: {p}"
+          assert p.get("resend_configured") is True, f"Resend not enabled in providers: {p}"
+          assert p.get("direct_signup_allowed") is False, f"Direct signup should be disabled: {p}"
+          print("Live production health & auth provider assertions passed.")
+          EOF
