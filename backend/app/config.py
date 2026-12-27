@@ -44,7 +44,14 @@ class Settings(BaseSettings):
     llm_provider: str = "gemini"
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_key: str = ""
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
+    llm_temperature: float = 0.2
+
+    # Genie agent & MCP bridge settings
+    agent_max_steps: int = 8
+    agent_history_limit: int = 16
+    mcp_server_url: str = ""
+    order_sse_poll_interval_sec: float = 1.5
 
     # Guardrail & confirmation settings
     session_ttl_days: int = 45

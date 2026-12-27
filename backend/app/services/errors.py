@@ -75,3 +75,15 @@ class GuardrailViolationError(DomainError):
         details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message, code=code, status_code=status_code, details=details)
+
+
+def unwrap_domain_error(exc: BaseException) -> DomainError | None:
+    """Recursively extract a DomainError wrapped inside an anyio/TaskGroup BaseExceptionGroup."""
+    if isinstance(exc, DomainError):
+        return exc
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            found = unwrap_domain_error(sub)
+            if found is not None:
+                return found
+    return None

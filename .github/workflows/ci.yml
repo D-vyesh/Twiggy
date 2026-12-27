@@ -120,7 +120,7 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-2.5-flash" \
+            --set-env-vars="APP_ENV=staging,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite" \
             --set-secrets="DATABASE_URL=twiggy-staging-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest" \
             --labels="branch=staging,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
@@ -192,7 +192,7 @@ jobs:
             --memory=512Mi \
             --timeout=300 \
             --port=8080 \
-            --set-env-vars="APP_ENV=production,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-2.5-flash" \
+            --set-env-vars="APP_ENV=production,AUTO_SEED_ON_STARTUP=true,SERVE_FRONTEND=true,LLM_PROVIDER=gemini,LLM_MODEL=gemini-3.5-flash-lite" \
             --set-secrets="DATABASE_URL=twiggy-database-url:latest,LLM_API_KEY=twiggy-llm-api-key:latest" \
             --labels="branch=main,git-sha=${SHORT_COMMIT}" \
             "${CLOUDSQL_FLAG[@]}" \
