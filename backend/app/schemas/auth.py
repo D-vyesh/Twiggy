@@ -109,6 +109,11 @@ class EvalTokenRequest(BaseModel):
     def validate_allergens(cls, value: list[str] | None) -> list[str]:
         return normalize_allergens(value)
 
+    @field_validator("budget", mode="before")
+    @classmethod
+    def validate_budget(cls, value: int | None) -> int:
+        return 500 if value is None else value
+
 
 class EvalTokenResponse(BaseModel):
     token: str

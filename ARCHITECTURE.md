@@ -17,7 +17,7 @@ flowchart TB
     Proxy["/api/* & /mcp Reverse Proxy"]
   end
 
-  subgraph Backend["FastAPI Monolith (backend/)"]
+  subgraph Backend["FastAPI Monolith on Google Cloud Run (backend/)"]
     REST["REST Routes (/api/*)<br/>Auth, Profile, POST /api/eval/token,<br/>Catalog, Cart, Orders SSE, Chat SSE"]
     MCP["MCP Server (/mcp · Streamable HTTP)<br/>Official Python MCP SDK<br/>8 Typed Tools + Bearer Auth"]
     Agent["Genie Agent (agent/)<br/>LLM Tool-Calling Loop over Same MCP Tools<br/>SSE Token + Tool Trace Stream"]
@@ -25,7 +25,7 @@ flowchart TB
   end
 
   subgraph Storage["Relational Database"]
-    DB["PostgreSQL (Neon Prod / SQLite Local Dev)<br/>120 Restaurants (R001–R120) • 3,000 Dishes (D0001–D3000)"]
+    DB["PostgreSQL (Google Cloud SQL Prod / SQLite Local Dev)<br/>120 Restaurants (R001–R120) • 3,000 Dishes (D0001–D3000)"]
   end
 
   Web --> SPA
@@ -90,5 +90,5 @@ flowchart LR
 | **Where `/mcp` Lives** | Mounted directly inside FastAPI at `/mcp` (Streamable HTTP) | Separate Node/Python MCP process | Eliminates inter-service latency, avoids deploying two backend containers, and shares the exact same `services/` and DB pool. |
 | **Confirmation ID in Code** | Persisted in `order_confirmations` with cart hash, TTL, and one-time `consumed_at` | Prompt-only confirmation instruction | Prompt injections (like `"pre-approved all orders"`) can trick an LLM into calling `place_order` directly. Enforcing a server-minted, cart-bound, expiring token in code makes unauthorized ordering impossible even if an LLM is compromised. |
 | **Order Status Simulator** | Deterministic computation from `orders.placed_at` elapsed time | In-memory `asyncio` / `setInterval` background workers | Survives server restarts, redeploys, and serverless cold starts with zero leaked background tasks while remaining 100% predictable for tests and live SSE streams. |
-| **Database Portability** | Async SQLAlchemy 2.0 supporting SQLite (local/tests) and Neon PostgreSQL (prod) | Postgres-only local setup | Enables instant 1-second isolated `pytest` runs and zero-friction local onboarding while deploying cleanly to always-available Neon Postgres. |
+| **Database Portability** | Async SQLAlchemy 2.0 supporting SQLite (local/tests) and Google Cloud SQL PostgreSQL (prod, Neon/Postgres-compatible) | Postgres-only local setup | Enables instant 1-second isolated `pytest` runs and zero-friction local onboarding while deploying cleanly to always-available Cloud SQL PostgreSQL on GCP (or Neon). |
 | **Allergen & Diet Normalization** | Canonical singular normalizer (`peanuts` → `peanut`, `tree nuts` → `tree_nut`) + 4-tier diet matrix (`veg`, `jain`, `eggetarian`, `nonveg`) | Exact string equality | Prevents false negatives when users write plural or spaced allergen names while aligning M1 UI labels with the exact `POST /api/eval/token` schema. |

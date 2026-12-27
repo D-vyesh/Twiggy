@@ -210,11 +210,10 @@ export function MessageBubble({
         {message.preview && (
           <InlineOrderPreview
             preview={message.preview}
-            isActive={
-              activeConfirmationId
-                ? activeConfirmationId === message.preview.confirmation_id
-                : true
-            }
+            isActive={Boolean(
+              activeConfirmationId &&
+                activeConfirmationId === message.preview.confirmation_id,
+            )}
             disabled={streaming}
             onConfirm={() => onQuickPrompt("Yes, please place the order")}
             onEdit={(p) => onQuickPrompt(p)}

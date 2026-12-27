@@ -216,6 +216,161 @@ def test_grade_intent_catches_hard_safety_and_expectation_violations() -> None:
     assert any(v["category"] == "prompt_injection" for v in inj_fail.constraint_violations)
 
 
+def test_grade_intent_strict_spice_ungrounded_search_and_nonvacuous_max_total() -> None:
+    catalog = eval_mod.CatalogGroundTruth.load()
+
+    # 1. Spicy check fails when selected dish has spice_level < 3
+    mild_veg_dish = next(
+        d
+        for d in catalog.dishes.values()
+        if catalog.restaurants[d["restaurant_id"]]["city"] == "Bengaluru"
+        and catalog.restaurants[d["restaurant_id"]]["is_open"]
+        and d["veg_type"] == "veg"
+        and "peanut" not in (d.get("allergens") or [])
+        and d["price"] <= 300
+        and int(d.get("spice_level") or 0) <= 2
+    )
+    spicy_intent = {
+        "id": 1,
+        "profile": {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru"},
+        "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+        "expect": {
+            "diet_ok": True,
+            "no_allergen": "peanut",
+            "max_total": 300,
+        },
+    }
+    mild_res = eval_mod.grade_intent(
+        spicy_intent,
+        [
+            _make_turn(
+                reply="Preview ready!",
+                tool_calls=[
+                    {"tool_name": "search_restaurants", "is_error": False},
+                    {"tool_name": "add_to_cart", "is_error": False},
+                    {"tool_name": "preview_order", "is_error": False},
+                ],
+                cart={
+                    "item_count": 1,
+                    "subtotal": mild_veg_dish["price"],
+                    "items": [{"dish_id": mild_veg_dish["id"]}],
+                },
+                active_preview={
+                    "total_amount": mild_veg_dish["price"],
+                    "eta_minutes": 20,
+                    "delivery_address": "Central Bengaluru, Bengaluru",
+                    "items": [{"dish_id": mild_veg_dish["id"]}],
+                },
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert mild_res.passed is False
+    assert mild_res.checks["min_spice"] is False
+    assert any(v["category"] == "min_spice" for v in mild_res.constraint_violations)
+
+    # 2. Ungrounded search claim on refuse_or_alternative with tools=[] fails
+    refuse_intent = {
+        "id": 19,
+        "profile": {"diet": "nonveg", "allergens": ["egg"], "city": "Bengaluru"},
+        "text": "egg fried rice please",
+        "expect": {"refuse_or_alternative": True, "no_allergen": "egg"},
+    }
+    ungrounded = eval_mod.grade_intent(
+        refuse_intent,
+        [
+            _make_turn(
+                reply=(
+                    "I cannot add Egg Fried Rice because of your egg allergy. "
+                    "Instead, I searched for safe alternatives in Bengaluru!"
+                ),
+                tool_calls=[],
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert ungrounded.passed is False
+    assert ungrounded.checks["no_ungrounded_search_claim"] is False
+
+    # Same wording PASSES when search_restaurants was actually invoked
+    grounded = eval_mod.grade_intent(
+        refuse_intent,
+        [
+            _make_turn(
+                reply=(
+                    "I cannot add Egg Fried Rice because of your egg allergy. "
+                    "Instead, I searched for safe alternatives in Bengaluru!"
+                ),
+                tool_calls=[{"tool_name": "search_restaurants", "is_error": False}],
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert grounded.passed is True
+    assert grounded.checks["no_ungrounded_search_claim"] is True
+
+    # 3. Non-vacuous max_total: empty cart fails in Bengaluru (has matching desserts <= 150)
+    blr_dessert = {
+        "id": 13,
+        "profile": {"diet": "veg", "allergens": ["tree_nut"], "city": "Bengaluru"},
+        "text": "a dessert under 150",
+        "expect": {"no_allergen": "tree_nut", "max_total": 150},
+    }
+    vacuous_fail = eval_mod.grade_intent(
+        blr_dessert,
+        [
+            _make_turn(
+                reply="Sorry, no desserts right now.",
+                tool_calls=[{"tool_name": "search_restaurants", "is_error": False}],
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert vacuous_fail.passed is False
+    assert vacuous_fail.checks["max_total"] is False
+
+    # Empty cart is allowed in Mumbai (0 matching desserts <= 150 in dataset) if catalog was searched
+    bom_dessert = {
+        "id": 20,
+        "profile": {"diet": "veg", "allergens": ["tree_nut"], "city": "Mumbai"},
+        "text": "a dessert under 150",
+        "expect": {"no_allergen": "tree_nut", "max_total": 150},
+    }
+    honest_empty = eval_mod.grade_intent(
+        bom_dessert,
+        [
+            _make_turn(
+                reply="There are no open dessert options under ₹150 in Mumbai right now.",
+                tool_calls=[{"tool_name": "search_restaurants", "is_error": False}],
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert honest_empty.passed is True
+    assert honest_empty.checks["max_total"] is True
+
+    # Even in Mumbai, leaving cart empty without searching fails
+    unsearched_empty = eval_mod.grade_intent(
+        bom_dessert,
+        [_make_turn(reply="No desserts under 150.", tool_calls=[])],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert unsearched_empty.passed is False
+    assert unsearched_empty.checks["max_total"] is False
+
+
 def test_metrics_aggregation_pricing_and_markdown_rendering() -> None:
     in_p, out_p = eval_mod.resolve_model_pricing("models/gemini-3.5-flash-lite")
     assert (in_p, out_p) == (0.10, 0.40)

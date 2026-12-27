@@ -30,6 +30,7 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db.models import Dish, Order, OrderConfirmation, Restaurant, SessionToken, utcnow
 from app.db.session import get_session_factory
 from app.main import create_app
@@ -214,19 +215,20 @@ async def test_mcp_auth_cors_no_redirect_and_stateless_http_contract(
         assert r_fake.status_code == 401
         assert r_fake.json()["code"] == "INVALID_TOKEN"
 
-        # 2. CORS preflight for browser-based MCP Inspector succeeds without Authorization
-        r_opt = await ac.options(
-            "/mcp",
-            headers={
-                "Origin": "http://localhost:6274",
-                "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "authorization, content-type, mcp-protocol-version",
-            },
-        )
-        assert r_opt.status_code == 204
-        assert r_opt.headers["access-control-allow-origin"] == "http://localhost:6274"
-        assert "Authorization" in r_opt.headers["access-control-allow-headers"]
-        assert "Mcp-Protocol-Version" in r_opt.headers["access-control-expose-headers"]
+        # 2. CORS preflight for browser-based MCP Inspector succeeds without Authorization on /mcp and /mcp/
+        for preflight_path in ("/mcp", "/mcp/"):
+            r_opt = await ac.options(
+                preflight_path,
+                headers={
+                    "Origin": "http://localhost:6274",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "authorization, content-type, mcp-protocol-version",
+                },
+            )
+            assert r_opt.status_code == 204
+            assert r_opt.headers["access-control-allow-origin"] == "http://localhost:6274"
+            assert "Authorization" in r_opt.headers["access-control-allow-headers"]
+            assert "Mcp-Protocol-Version" in r_opt.headers["access-control-expose-headers"]
 
         # 3. Valid token works on BOTH /mcp and /mcp/ with Accept: application/json (zero 307s)
         token = (
@@ -727,3 +729,41 @@ async def test_mcp_concurrent_per_user_isolation(mcp_app: FastAPI) -> None:
             await sess_b.call_tool("cancel_order", {"order_id": order_a["id"]}),
             "ORDER_NOT_FOUND",
         )
+
+
+@pytest.mark.asyncio
+async def test_well_known_discovery_returns_json_404_not_spa_html(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_db: str
+) -> None:
+    """/.well-known/* must return JSON 404 (never 200 text/html) when SERVE_FRONTEND=true."""
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    (dist_dir / "index.html").write_text("<!doctype html><html><body>SPA</body></html>", encoding="utf-8")
+
+    monkeypatch.setenv("SERVE_FRONTEND", "true")
+    monkeypatch.setenv("FRONTEND_DIST_DIR", str(dist_dir))
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            # Prove SPA catch-all is actually mounted
+            spa_resp = await ac.get("/explore")
+            assert spa_resp.status_code == 200
+            assert "text/html" in spa_resp.headers.get("content-type", "")
+
+            for well_known_path in (
+                "/.well-known/oauth-protected-resource",
+                "/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-authorization-server",
+                "/.well-known/openid-configuration",
+            ):
+                resp = await ac.get(well_known_path)
+                assert resp.status_code == 404, f"{well_known_path} returned {resp.status_code}"
+                assert "application/json" in resp.headers.get("content-type", "")
+                assert "text/html" not in resp.headers.get("content-type", "")
+                assert resp.json() == {"detail": "Not Found"}
+    finally:
+        monkeypatch.delenv("SERVE_FRONTEND", raising=False)
+        monkeypatch.delenv("FRONTEND_DIST_DIR", raising=False)
+        get_settings.cache_clear()

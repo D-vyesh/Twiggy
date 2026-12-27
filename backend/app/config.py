@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.2
 
     # Genie agent & MCP bridge settings
-    agent_max_steps: int = 8
+    agent_max_steps: int = 10
     agent_history_limit: int = 16
     mcp_server_url: str = ""
     order_sse_poll_interval_sec: float = 1.5
