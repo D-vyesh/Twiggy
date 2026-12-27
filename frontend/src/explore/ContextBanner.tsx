@@ -6,7 +6,6 @@ import {
   CloudSun,
   Moon,
   Plus,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
@@ -14,6 +13,7 @@ import { formatINR } from "../lib/format";
 import type { ContextualSuggestions, SuggestedDish } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { DishImage, VegMark } from "../components/ui/Food";
+import { GenieIcon } from "../components/ui/GenieLogo";
 
 interface ContextBannerProps {
   suggestions: ContextualSuggestions | null;
@@ -86,7 +86,7 @@ export function ContextBanner({
             onClick={() => onAskGenie(suggestions.suggested_prompts[0])}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-gradient px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:brightness-105"
           >
-            <Sparkles className="h-3.5 w-3.5" /> Ask Genie for picks
+            <GenieIcon className="h-3.5 w-3.5" /> Ask Genie for picks
           </button>
         )}
       </div>

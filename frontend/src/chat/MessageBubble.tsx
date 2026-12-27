@@ -7,7 +7,6 @@ import {
   Loader2,
   MapPin,
   ShieldAlert,
-  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -15,6 +14,7 @@ import { FormattedMessage } from "../components/FormattedMessage";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Avatar, DishImage, VegMark } from "../components/ui/Food";
+import { GenieAvatar } from "../components/ui/GenieLogo";
 import { cn } from "../lib/cn";
 import { formatClock, formatINR } from "../lib/format";
 import type { ChatMessageItem, Order, OrderPreview } from "../lib/types";
@@ -178,9 +178,7 @@ export function MessageBubble({
 
   return (
     <div className="flex animate-slide-up items-start gap-3">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-white shadow-sm">
-        <Sparkles className="h-4 w-4" />
-      </span>
+      <GenieAvatar size="sm" shape="circle" className="mt-0.5" />
       <div className="min-w-0 max-w-[88%] flex-1 space-y-2.5 sm:max-w-[84%]">
         {message.tool_calls && message.tool_calls.length > 0 && (
           <div className="space-y-1.5">

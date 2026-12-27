@@ -30,6 +30,7 @@ from app.mcp_server import (
     MCPPathCORSMiddleware,
     build_mcp_http_app,
     create_mcp_server,
+    mcp_oauth_router,
 )
 from app.services.errors import DomainError
 
@@ -130,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(suggestions.router)
     app.include_router(group_orders.router)
+    app.include_router(mcp_oauth_router)
 
     # Mount Remote MCP Server directly at /mcp and /mcp/ (zero 307 redirects)
     app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))

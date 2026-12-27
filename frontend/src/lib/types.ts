@@ -1,4 +1,5 @@
 export type DietType = "veg" | "jain" | "eggetarian" | "nonveg";
+export type SpicePreference = "mild" | "medium" | "spicy" | "extra_spicy";
 
 export const CITIES = [
   "Bengaluru",
@@ -44,8 +45,49 @@ export const ALLERGEN_OPTIONS = [
   { value: "shellfish", label: "Shellfish" },
 ] as const;
 
+export const HEALTH_CONDITION_OPTIONS: {
+  value: string;
+  label: string;
+  hint: string;
+  autoAllergen?: string;
+}[] = [
+  { value: "diabetes", label: "Diabetes / Low Sugar", hint: "Avoids desserts & sugary picks" },
+  { value: "hypertension", label: "High BP / Low Sodium", hint: "Lighter, less salty meals" },
+  { value: "lactose_intolerant", label: "Lactose Intolerant", hint: "Auto-blocks Dairy in code", autoAllergen: "dairy" },
+  { value: "celiac", label: "Celiac / Gluten-Free", hint: "Auto-blocks Gluten in code", autoAllergen: "gluten" },
+  { value: "gerd_acidity", label: "Acidity / GERD", hint: "Favors mild, low-spice dishes" },
+  { value: "pcos", label: "PCOS / Low GI", hint: "Balanced, low-sugar options" },
+  { value: "cholesterol", label: "Heart-Healthy / Low Oil", hint: "Steamed & lighter picks" },
+  { value: "high_protein", label: "Fitness / High Protein", hint: "Protein-forward meals" },
+  { value: "weight_loss", label: "Calorie-Conscious", hint: "Light & healthy bowls" },
+];
+
+export const SPICE_PREFERENCE_OPTIONS: {
+  value: SpicePreference;
+  label: string;
+  level: number;
+  description: string;
+}[] = [
+  { value: "mild", label: "Mild", level: 1, description: "Gentle, low chili" },
+  { value: "medium", label: "Medium", level: 2, description: "Balanced Indian spice" },
+  { value: "spicy", label: "Spicy", level: 4, description: "Bold & fiery kick" },
+  { value: "extra_spicy", label: "Extra Spicy", level: 5, description: "Maximum heat" },
+];
+
 export function allergenLabel(value: string): string {
   return ALLERGEN_OPTIONS.find((a) => a.value === value)?.label ?? value.replace(/_/g, " ");
+}
+
+export function healthConditionLabel(value: string): string {
+  return (
+    HEALTH_CONDITION_OPTIONS.find((h) => h.value === value)?.label ??
+    value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
+
+export function spiceLabel(value: SpicePreference | null | undefined): string {
+  if (!value) return "No preference";
+  return SPICE_PREFERENCE_OPTIONS.find((s) => s.value === value)?.label ?? value;
 }
 
 export interface HealthStatus {
@@ -63,6 +105,15 @@ export interface HealthStatus {
   mcp_tools_count?: number;
 }
 
+export interface AuthProviders {
+  google_enabled: boolean;
+  email_otp_enabled: boolean;
+  resend_configured: boolean;
+  direct_signup_allowed: boolean;
+  otp_ttl_minutes: number;
+  otp_resend_cooldown_sec: number;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -74,6 +125,18 @@ export interface UserProfile {
   diet: DietType;
   allergens: string[];
   default_budget: number;
+  email_verified: boolean;
+  auth_provider: string;
+  avatar_url: string | null;
+  onboarding_completed: boolean;
+  onboarding_mode: "ai" | "manual" | null;
+  health_conditions: string[];
+  custom_allergens: string[];
+  spice_preference: SpicePreference | null;
+  favorite_cuisines: string[];
+  disliked_ingredients: string[];
+  preferred_max_eta_minutes: number | null;
+  dietary_notes: string;
 }
 
 export interface AuthResponse {
@@ -92,9 +155,83 @@ export interface SignupPayload {
   default_budget: number;
 }
 
+export interface SignupOtpPayload {
+  email: string;
+  password: string;
+  name?: string;
+}
+
+export interface SignupOtpResponse {
+  status: "otp_sent";
+  email: string;
+  expires_in_seconds: number;
+  resend_cooldown_seconds: number;
+  delivery_mode: string;
+  message: string;
+}
+
+export interface VerifySignupOtpPayload {
+  email: string;
+  otp_code: string;
+}
+
+export interface PasswordResetPayload {
+  email: string;
+}
+
+export interface PasswordResetResponse {
+  status: "otp_sent";
+  email: string;
+  expires_in_seconds: number;
+  resend_cooldown_seconds: number;
+  message: string;
+}
+
+export interface PasswordResetConfirmPayload {
+  email: string;
+  otp_code: string;
+  new_password: string;
+}
+
 export interface LoginPayload {
   email: string;
   password: string;
+}
+
+export interface ProfileExtractResult {
+  city: string | null;
+  unsupported_city_mentioned: string | null;
+  diet: DietType | null;
+  allergens: string[];
+  custom_allergens: string[];
+  health_conditions: string[];
+  favorite_cuisines: string[];
+  spice_preference: SpicePreference | null;
+  disliked_ingredients: string[];
+  default_budget: number | null;
+  preferred_max_eta_minutes: number | null;
+  address: string | null;
+  dietary_notes: string;
+  missing_required: string[];
+  inferred_notes: string[];
+  extraction_source: "gemini" | "fallback";
+}
+
+export interface OnboardingPayload {
+  name?: string;
+  city: string;
+  diet: DietType;
+  allergens: string[];
+  custom_allergens: string[];
+  health_conditions: string[];
+  favorite_cuisines: string[];
+  spice_preference: SpicePreference | null;
+  disliked_ingredients: string[];
+  default_budget: number;
+  preferred_max_eta_minutes: number | null;
+  address?: string;
+  dietary_notes: string;
+  onboarding_mode: "ai" | "manual";
 }
 
 export interface ProfileUpdatePayload {
@@ -103,7 +240,16 @@ export interface ProfileUpdatePayload {
   address?: string;
   diet?: DietType;
   allergens?: string[];
+  custom_allergens?: string[];
+  health_conditions?: string[];
+  favorite_cuisines?: string[];
+  spice_preference?: SpicePreference | null;
+  clear_spice_preference?: boolean;
+  disliked_ingredients?: string[];
   default_budget?: number;
+  preferred_max_eta_minutes?: number | null;
+  clear_preferred_max_eta?: boolean;
+  dietary_notes?: string;
 }
 
 /* ---------------------------- Commerce (M2) ---------------------------- */

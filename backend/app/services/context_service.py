@@ -327,6 +327,11 @@ async def get_contextual_suggestions(
     )
 
     cuisine_rank = {c.lower(): idx for idx, c in enumerate(cuisines)}
+    user_fav_cuisines = {c.lower() for c in (getattr(user, "favorite_cuisines", None) or [])}
+    user_health = set(getattr(user, "health_conditions", None) or [])
+    user_custom_allergens = getattr(user, "custom_allergens", None) or []
+    user_spice = getattr(user, "spice_preference", None)
+    user_max_eta = getattr(user, "preferred_max_eta_minutes", None)
     scored_candidates: list[tuple[float, SuggestedDishOut]] = []
 
     for rest in restaurants:
@@ -338,7 +343,9 @@ async def get_contextual_suggestions(
             diet_ok, _ = check_diet_compatibility(user.diet, dish)
             if not diet_ok:
                 continue
-            if find_allergen_conflicts(user.allergens, dish):
+            if find_allergen_conflicts(
+                user.allergens, dish, custom_allergens=user_custom_allergens
+            ):
                 continue
 
             eta = compute_eta_from_travel(dish.prep_minutes, travel_mins)
@@ -348,6 +355,20 @@ async def get_contextual_suggestions(
             if c_idx is not None:
                 score += 4.0 - (c_idx * 0.6)
                 tag = f"{weather.condition} · {rest.cuisine}"
+            if rest_cuisine_lower in user_fav_cuisines:
+                score += 1.5
+                if c_idx is None:
+                    tag = f"Favorite · {rest.cuisine}"
+            if "diabetes" in user_health and rest_cuisine_lower == "desserts":
+                score -= 3.5
+            if "diabetes" in user_health and rest_cuisine_lower == "healthy":
+                score += 1.2
+            if ("gerd_acidity" in user_health or user_spice == "mild") and dish.spice_level <= 2:
+                score += 1.1
+            elif ("gerd_acidity" in user_health or user_spice == "mild") and dish.spice_level >= 4:
+                score -= 2.0
+            elif user_spice in {"spicy", "extra_spicy"} and dish.spice_level >= 3:
+                score += 1.0
             if min_spice is not None and dish.spice_level >= min_spice:
                 score += 1.6
                 if weather.weather_category == "rainy":
@@ -361,7 +382,9 @@ async def get_contextual_suggestions(
 
             if dish.price <= user.default_budget:
                 score += 1.1
-            if meal.prefer_fast_eta and eta <= 30:
+            if (meal.prefer_fast_eta and eta <= 30) or (
+                user_max_eta is not None and eta <= user_max_eta
+            ):
                 score += 1.0
 
             scored_candidates.append(

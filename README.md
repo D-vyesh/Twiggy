@@ -112,39 +112,31 @@ Response:
 }
 ```
 
-Use the returned token in **MCP Inspector**, **Cursor**, **Claude Desktop**, **Claude Code CLI**, or **VS Code / Windsurf**:
+Use the returned token — or sign in natively via **OAuth 2.1 + PKCE** — in **Anthropic Claude** (Claude.ai Web, Claude Desktop, Claude Code CLI), **Cursor**, **MCP Inspector**, or **VS Code / Windsurf**:
 - **MCP Endpoint (Streamable HTTP):** `https://twiggy.divyesh.site/mcp` *(or `http://localhost:8000/mcp` locally)*
-- **Header:** `Authorization: Bearer <bearer_token>`
+- **Authentication:** Supports **both** OAuth 2.1 + Dynamic Client Registration + PKCE (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/api/mcp/oauth/*`) **and** static Bearer auth (`Authorization: Bearer <bearer_token>`).
 - **Tools Exposed (8):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
 
-> **Client Compatibility Note:** Static Bearer auth (`Authorization: Bearer <bearer_token>`) works out of the box with Cursor, Claude Desktop (via `mcp-remote`), Claude Code CLI, MCP Inspector, and VS Code/Windsurf. Browser-based OAuth Connectors (Claude.ai Web / ChatGPT Web UI) require OAuth 2.1 Dynamic Client Registration and do not support static Bearer headers.
+### Connect with Anthropic Claude (Claude.ai Web & Claude Desktop Connectors — 1-Click OAuth 2.1)
+1. Open **Claude.ai** or **Claude Desktop** → **Settings → Connectors → Add custom connector**.
+2. Enter the Remote MCP URL: `https://twiggy.divyesh.site/mcp` and click **Add / Connect**.
+3. Your browser opens Twiggy Genie's OAuth 2.1 consent screen — click a **1-click demo account** (`veg.demo@twiggy.app` or `nonveg.demo@twiggy.app`) or sign in with your Twiggy account.
+4. All 8 Twiggy MCP tools become live immediately in Claude under your account's diet, allergen, and confirmation-id guardrails.
 
-### Connect with MCP Inspector
-```bash
-npx @modelcontextprotocol/inspector
-```
-1. Select **Streamable HTTP** transport.
-2. Enter URL: `https://twiggy.divyesh.site/mcp` *(or `http://localhost:8000/mcp` locally)*.
-3. Add custom header: `Authorization: Bearer <bearer_token>`.
-4. Click **Connect** → **List Tools** → call `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, or `cancel_order`.
-
-### Connect with Cursor (`.cursor/mcp.json`)
+### Connect with Anthropic Claude Desktop (`claude_desktop_config.json`)
+**Option A — Zero-config OAuth 2.1** (opens browser sign-in automatically; no manual token copy):
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "https://twiggy.divyesh.site/mcp",
-      "headers": {
-        "Authorization": "Bearer <bearer_token>"
-      }
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://twiggy.divyesh.site/mcp"]
     }
   }
 }
 ```
-*(For local dev, set `"url": "http://localhost:8000/mcp"`.)*
 
-### Connect with Claude Desktop (`claude_desktop_config.json`)
-Uses `--no-oauth` and an environment variable header so Windows `npx` argument parsing never mangles the space inside `Bearer <bearer_token>`:
+**Option B — Static Bearer Token** (uses `--no-oauth` and an env var header so Windows `npx` never mangles the space inside `Bearer <bearer_token>`):
 ```json
 {
   "mcpServers": {
@@ -166,11 +158,51 @@ Uses `--no-oauth` and an environment variable header so Windows `npx` argument p
 }
 ```
 
-### Connect with Claude Code CLI
+### Connect with Anthropic Claude Code CLI
 ```bash
+# Option A: Browser OAuth 2.1 sign-in
+claude mcp add --transport http twiggy-genie https://twiggy.divyesh.site/mcp
+
+# Option B: Static Bearer token (from POST /api/eval/token or Profile Drawer)
 claude mcp add --transport http twiggy-genie https://twiggy.divyesh.site/mcp \
   --header "Authorization: Bearer <bearer_token>"
 ```
+
+### Connect with Cursor (`.cursor/mcp.json` or `~/.cursor/mcp.json`)
+**Option A — Zero-config OAuth 2.1** (Cursor handles Dynamic Client Registration + PKCE browser sign-in automatically):
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://twiggy.divyesh.site/mcp"
+    }
+  }
+}
+```
+
+**Option B — Static Bearer Token** (instant connection using an eval or personal token):
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://twiggy.divyesh.site/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:TWIGGY_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+*(For local dev, set `"url": "http://localhost:8000/mcp"`. You can also copy pre-filled configs from your **Profile Drawer → Connect Claude & Cursor (MCP)** inside the web app.)*
+
+### Connect with MCP Inspector
+```bash
+npx @modelcontextprotocol/inspector
+```
+1. Select **Streamable HTTP** transport.
+2. Enter URL: `https://twiggy.divyesh.site/mcp` *(or `http://localhost:8000/mcp` locally)*.
+3. Either click **Connect** (OAuth 2.1 guided login) or add custom header `Authorization: Bearer <bearer_token>`.
+4. Click **List Tools** → call `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, or `cancel_order`.
 
 ---
 

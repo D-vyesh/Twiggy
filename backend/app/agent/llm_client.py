@@ -360,3 +360,110 @@ class OpenAICompatibleLLMClient:
             total_tokens=total_tokens,
             finish_reason=finish_reason,
         )
+
+    async def complete_json(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.0,
+    ) -> dict[str, Any]:
+        """Run a non-streaming structured JSON completion (used by Gemini profile extraction)."""
+        base_kwargs: dict[str, Any] = {
+            "messages": messages,
+            "temperature": temperature,
+            "response_format": {"type": "json_object"},
+        }
+
+        async def _call_model(client: AsyncOpenAI, model_name: str) -> Any:
+            req_kwargs = {**base_kwargs, "model": model_name}
+            try:
+                return await client.chat.completions.create(**req_kwargs)
+            except APIStatusError as exc:
+                detail_lower = _extract_upstream_error_message(exc).lower()
+                if exc.status_code == 400 and "response_format" in detail_lower:
+                    req_kwargs.pop("response_format", None)
+                    return await client.chat.completions.create(**req_kwargs)
+                raise
+
+        response = None
+        for attempt in range(2):
+            client = self._get_client()
+            try:
+                response = await _call_model(client, self._model)
+                break
+            except (
+                APIConnectionError,
+                APITimeoutError,
+                httpx.TransportError,
+                httpx.TimeoutException,
+            ) as conn_exc:
+                await self._reset_client()
+                if attempt == 0:
+                    await asyncio.sleep(0.5)
+                    continue
+                raise DomainError(
+                    f"Transient connection error reaching LLM provider: {conn_exc}",
+                    code="LLM_CONNECTION_ERROR",
+                    status_code=503,
+                ) from conn_exc
+            except APIStatusError as exc:
+                if self._is_gemini_endpoint and exc.status_code in {404, 503}:
+                    last_exc: APIStatusError = exc
+                    for candidate in GEMINI_FALLBACK_MODELS:
+                        if candidate == self._model:
+                            continue
+                        try:
+                            response = await _call_model(client, candidate)
+                            self._model = candidate
+                            break
+                        except APIStatusError as retry_exc:
+                            last_exc = retry_exc
+                    if response is not None:
+                        break
+                    msg = _extract_upstream_error_message(last_exc)
+                    raise DomainError(
+                        f"LLM provider error ({last_exc.status_code}): {msg}",
+                        code="LLM_UPSTREAM_ERROR",
+                        status_code=429 if last_exc.status_code == 429 else 502,
+                    ) from last_exc
+                msg = _extract_upstream_error_message(exc)
+                raise DomainError(
+                    f"LLM provider error ({exc.status_code}): {msg}",
+                    code="LLM_UPSTREAM_ERROR",
+                    status_code=429 if exc.status_code == 429 else 502,
+                ) from exc
+
+        choices = getattr(response, "choices", None) or []
+        raw_content = ""
+        if choices and getattr(choices[0], "message", None) is not None:
+            raw_content = str(getattr(choices[0].message, "content", "") or "").strip()
+
+        if raw_content.startswith("```"):
+            lines = raw_content.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            raw_content = "\n".join(lines).strip()
+
+        start_idx = raw_content.find("{")
+        end_idx = raw_content.rfind("}")
+        if start_idx != -1 and end_idx > start_idx:
+            raw_content = raw_content[start_idx : end_idx + 1]
+
+        try:
+            parsed = json.loads(raw_content)
+        except json.JSONDecodeError as exc:
+            raise DomainError(
+                "Gemini returned an unreadable profile extraction response.",
+                code="LLM_INVALID_JSON",
+                status_code=502,
+            ) from exc
+
+        if not isinstance(parsed, dict):
+            raise DomainError(
+                "Gemini returned a non-object profile extraction response.",
+                code="LLM_INVALID_JSON",
+                status_code=502,
+            )
+        return parsed

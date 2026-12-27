@@ -22,6 +22,11 @@ param(
     [string]$LlmModel = "gemini-3.5-flash-lite",
     [string]$DatabaseSecretName = "",
     [string]$LlmApiKeySecretName = "twiggy-llm-api-key",
+    [string]$PublicAppUrl = "",
+    [string]$ResendFromEmail = "Twiggy Genie <noreply@twiggy.divyesh.site>",
+    [string]$GoogleClientIdSecretName = "",
+    [string]$GoogleClientSecretName = "",
+    [string]$ResendApiKeySecretName = "",
     [int]$MinInstances = -1,
     [int]$MaxInstances = -1
 )
@@ -33,12 +38,14 @@ if ($Environment -eq "production") {
     $requiredBranch = "main"
     if (-not $ServiceName) { $ServiceName = "twiggy-genie" }
     if (-not $DatabaseSecretName) { $DatabaseSecretName = "twiggy-database-url" }
+    if (-not $PublicAppUrl) { $PublicAppUrl = "https://twiggy.divyesh.site" }
     if ($MinInstances -lt 0) { $MinInstances = 1 }
     if ($MaxInstances -lt 0) { $MaxInstances = 3 }
 } else {
     $requiredBranch = "staging"
     if (-not $ServiceName) { $ServiceName = "twiggy-genie-staging" }
     if (-not $DatabaseSecretName) { $DatabaseSecretName = "twiggy-staging-database-url" }
+    if (-not $PublicAppUrl) { $PublicAppUrl = "https://ttwiggy.divyesh.site" }
     if ($MinInstances -lt 0) { $MinInstances = 0 }
     if ($MaxInstances -lt 0) { $MaxInstances = 2 }
 }
@@ -96,18 +103,31 @@ if (-not $ProjectId -or $ProjectId -eq "(unset)") {
 
 Write-Host "Deploying '$ServiceName' ($Environment) from clean '$requiredBranch' ($gitSha) to Cloud Run (project: $ProjectId, region: $Region, min-instances: $MinInstances)..." -ForegroundColor Cyan
 
-$envVars = @(
+$envVarList = @(
     "APP_ENV=$Environment",
     "AUTO_SEED_ON_STARTUP=true",
     "SERVE_FRONTEND=true",
     "LLM_PROVIDER=$LlmProvider",
-    "LLM_MODEL=$LlmModel"
-) -join ","
+    "LLM_MODEL=$LlmModel",
+    "PUBLIC_APP_URL=$PublicAppUrl",
+    "RESEND_FROM_EMAIL=$ResendFromEmail"
+)
+$envVars = $envVarList -join ","
 
-$secrets = @(
+$secretList = @(
     "DATABASE_URL=${DatabaseSecretName}:latest",
     "LLM_API_KEY=${LlmApiKeySecretName}:latest"
-) -join ","
+)
+if ($GoogleClientIdSecretName) {
+    $secretList += "GOOGLE_CLIENT_ID=${GoogleClientIdSecretName}:latest"
+}
+if ($GoogleClientSecretName) {
+    $secretList += "GOOGLE_CLIENT_SECRET=${GoogleClientSecretName}:latest"
+}
+if ($ResendApiKeySecretName) {
+    $secretList += "RESEND_API_KEY=${ResendApiKeySecretName}:latest"
+}
+$secrets = $secretList -join ","
 
 $deployArgs = @(
     "run", "deploy", $ServiceName,

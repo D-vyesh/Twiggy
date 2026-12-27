@@ -8,9 +8,7 @@ import {
   Radio,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Trash2,
-  Wand2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
@@ -39,6 +37,7 @@ import {
   type UserPreferences,
 } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
+import { GenieAvatar, GenieIcon } from "../components/ui/GenieLogo";
 import { OrderTimelineCard } from "../orders/OrderTimeline";
 import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
@@ -525,9 +524,7 @@ export function ChatPanel({
       {/* Header */}
       <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-5 py-3.5 dark:border-white/[0.06]">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-sm">
-            <Sparkles className="h-4 w-4" />
-          </span>
+          <GenieAvatar size="md" shape="squircle" />
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-extrabold text-stone-900 dark:text-white">Genie Assistant</h1>
@@ -653,7 +650,7 @@ export function ChatPanel({
         ) : messages.length === 0 ? (
           <div className="mx-auto flex h-full max-w-xl flex-col justify-center py-4">
             <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-              <Wand2 className="h-3.5 w-3.5" /> Powered by Twiggy Remote MCP
+              <GenieIcon className="h-3.5 w-3.5" /> Powered by Twiggy Remote MCP
             </div>
             <h2 className="mt-3 text-2xl font-extrabold text-stone-900 sm:text-3xl dark:text-white">
               {timeOfDayGreeting()},{" "}

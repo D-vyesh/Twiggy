@@ -15,16 +15,18 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.deps import extract_bearer_token
 from app.db.models import User
 from app.db.session import get_session_factory
+from app.mcp_server.oauth import resolve_mcp_public_origin_from_headers
 from app.services.auth_service import resolve_user_by_token
 from app.services.errors import AuthError
 
 MCP_PATHS: frozenset[str] = frozenset({"/mcp", "/mcp/"})
+MCP_CORS_PREFIXES: tuple[str, ...] = ("/.well-known/", "/api/mcp/oauth/")
 
 MCP_ALLOWED_METHODS = "GET, POST, DELETE, OPTIONS"
 MCP_ALLOWED_HEADERS = (
     "Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID"
 )
-MCP_EXPOSED_HEADERS = "Mcp-Session-Id, Mcp-Protocol-Version"
+MCP_EXPOSED_HEADERS = "Mcp-Session-Id, Mcp-Protocol-Version, WWW-Authenticate"
 
 # Request-scoped authenticated user ID bound by MCPBearerAuthMiddleware
 current_mcp_user_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -45,7 +47,9 @@ class MCPPathCORSMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope.get("path") not in MCP_PATHS:
+        path = scope.get("path") or ""
+        is_mcp_cors_path = path in MCP_PATHS or path.startswith(MCP_CORS_PREFIXES)
+        if scope["type"] != "http" or not is_mcp_cors_path:
             await self.app(scope, receive, send)
             return
 
@@ -101,10 +105,20 @@ class MCPBearerAuthMiddleware:
             async with factory() as db:
                 user = await resolve_user_by_token(db, raw_token)
         except AuthError as exc:
+            public_origin = resolve_mcp_public_origin_from_headers(
+                headers,
+                default_scheme=str(scope.get("scheme") or "http"),
+            )
+            resource_meta_url = f"{public_origin}/.well-known/oauth-protected-resource/mcp"
+            www_auth = (
+                f'Bearer realm="twiggy-mcp", resource_metadata="{resource_meta_url}"'
+            )
+            if exc.code in {"INVALID_TOKEN", "TOKEN_EXPIRED"}:
+                www_auth += ', error="invalid_token"'
             response = JSONResponse(
                 status_code=exc.status_code,
                 content=exc.to_payload(),
-                headers={"WWW-Authenticate": 'Bearer realm="twiggy-mcp"'},
+                headers={"WWW-Authenticate": www_auth},
             )
             await response(scope, receive, send)
             return

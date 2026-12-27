@@ -1,5 +1,6 @@
 import { streamSSE } from "./sse";
 import type {
+  AuthProviders,
   AuthResponse,
   Cart,
   ChatMessageItem,
@@ -13,14 +14,22 @@ import type {
   HealthStatus,
   LoginPayload,
   Menu,
+  OnboardingPayload,
   Order,
   OrderPreview,
+  PasswordResetConfirmPayload,
+  PasswordResetPayload,
+  PasswordResetResponse,
+  ProfileExtractResult,
   ProfileUpdatePayload,
   Restaurant,
   RestaurantFilters,
+  SignupOtpPayload,
+  SignupOtpResponse,
   SignupPayload,
   UserPreferences,
   UserProfile,
+  VerifySignupOtpPayload,
 } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -112,6 +121,54 @@ export function fetchHealth(): Promise<HealthStatus> {
 
 /* --------------------------------- Auth -------------------------------- */
 
+export function fetchAuthProviders(): Promise<AuthProviders> {
+  return apiRequest<AuthProviders>("/api/auth/providers", { method: "GET" });
+}
+
+export function getGoogleAuthStartUrl(): string {
+  const origin = encodeURIComponent(window.location.origin);
+  return `${API_BASE}/api/auth/google/start?origin=${origin}`;
+}
+
+export function exchangeGoogleCode(code: string): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/auth/google/exchange", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+export function requestSignupOtp(payload: SignupOtpPayload): Promise<SignupOtpResponse> {
+  return apiRequest<SignupOtpResponse>("/api/auth/signup/request-otp", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifySignupOtp(payload: VerifySignupOtpPayload): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/auth/signup/verify-otp", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function requestPasswordReset(
+  payload: PasswordResetPayload
+): Promise<PasswordResetResponse> {
+  return apiRequest<PasswordResetResponse>("/api/auth/password-reset/request", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function confirmPasswordReset(
+  payload: PasswordResetConfirmPayload
+): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/auth/password-reset/confirm", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function signupRequest(payload: SignupPayload): Promise<AuthResponse> {
   return apiRequest<AuthResponse>("/api/auth/signup", {
     method: "POST",
@@ -132,6 +189,28 @@ export function logoutRequest(token: string): Promise<void> {
 
 export function fetchMe(token: string): Promise<UserProfile> {
   return apiRequest<UserProfile>("/api/auth/me", { method: "GET" }, token);
+}
+
+export function extractProfileFromText(
+  token: string,
+  text: string
+): Promise<ProfileExtractResult> {
+  return apiRequest<ProfileExtractResult>(
+    "/api/profile/extract-from-text",
+    { method: "POST", body: JSON.stringify({ text }) },
+    token
+  );
+}
+
+export function completeOnboardingRequest(
+  token: string,
+  payload: OnboardingPayload
+): Promise<UserProfile> {
+  return apiRequest<UserProfile>(
+    "/api/profile/onboarding",
+    { method: "POST", body: JSON.stringify(payload) },
+    token
+  );
 }
 
 export function updateProfileRequest(token: string, payload: ProfileUpdatePayload): Promise<UserProfile> {

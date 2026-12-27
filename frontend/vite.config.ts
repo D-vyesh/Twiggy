@@ -10,10 +10,17 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
+        xfwd: true,
       },
       "/mcp": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
+        xfwd: true,
+      },
+      "/.well-known": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: true,
+        xfwd: true,
       },
       "/health": {
         target: "http://127.0.0.1:8000",

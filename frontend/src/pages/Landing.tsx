@@ -23,6 +23,7 @@ import {
 import type { AuthMode } from "../components/AuthModal";
 import { Button } from "../components/ui/Button";
 import { DishImage, Logo, Rating, SpiceMeter, VegMark } from "../components/ui/Food";
+import { GenieAvatar } from "../components/ui/GenieLogo";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 import { cn } from "../lib/cn";
 import { CITIES, type HealthStatus } from "../lib/types";
@@ -147,9 +148,7 @@ export function Landing({ health, onAuth }: LandingProps) {
           <div className="card overflow-hidden rounded-[28px]">
             <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3.5 dark:border-white/[0.06]">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-gradient text-white">
-                  <Sparkles className="h-4 w-4" />
-                </span>
+                <GenieAvatar size="sm" shape="circle" />
                 <div>
                   <p className="text-sm font-bold text-stone-900 dark:text-white">Genie</p>
                   <p className="flex items-center gap-1 text-[11px] text-emerald-600">
@@ -298,8 +297,8 @@ export function Landing({ health, onAuth }: LandingProps) {
                 <span className="text-brand-gradient">Every AI assistant.</span>
               </h2>
               <p className="mt-4 text-stone-300">
-                Connect Claude Desktop, Cursor or MCP Inspector over Streamable HTTP with your personal bearer token.
-                Genie runs on the exact same 8 tools.
+                Connect Anthropic Claude (Custom Connectors, Claude Desktop, Claude Code) or Cursor over Streamable
+                HTTP with 1-click OAuth 2.1 sign-in or a personal bearer token. Genie runs on the exact same 8 tools.
               </p>
               <button
                 type="button"

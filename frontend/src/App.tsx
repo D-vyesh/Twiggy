@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Users } from "lucide-react";
 import { AuthModal, type AuthMode } from "./components/AuthModal";
+import { OnboardingModal } from "./components/OnboardingModal";
 import { ProfileDrawer } from "./components/ProfileDrawer";
 import { Logo } from "./components/ui/Food";
 import { useAuth } from "./context/AuthContext";
+import { useToast } from "./context/ToastContext";
 import { fetchHealth } from "./lib/api";
 import type { HealthStatus } from "./lib/types";
 import { Landing } from "./pages/Landing";
@@ -30,7 +32,8 @@ function readInitialGroupCode(): string | null {
 }
 
 export default function App() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, oauthError, clearOauthError } = useAuth();
+  const toast = useToast();
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -38,6 +41,12 @@ export default function App() {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [profileOpen, setProfileOpen] = useState(false);
   const [pendingGroupCode, setPendingGroupCode] = useState<string | null>(readInitialGroupCode);
+
+  useEffect(() => {
+    if (!oauthError) return;
+    toast.error("Google sign-in didn't finish", { description: oauthError });
+    clearOauthError();
+  }, [oauthError, clearOauthError, toast]);
 
   useEffect(() => {
     let active = true;
@@ -83,6 +92,11 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  // Brand-new users (Google OAuth or Email+OTP) complete dual-pipeline onboarding before Workspace
+  if (user && !user.onboarding_completed) {
+    return <OnboardingModal />;
   }
 
   return (
