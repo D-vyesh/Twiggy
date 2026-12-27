@@ -75,7 +75,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Twiggy Genie API",
-        version="0.4.0",
+        version="1.0.1",
         description="Twiggy Commerce API, Remote MCP Server (/mcp), and Genie Web Agent.",
         lifespan=lifespan,
     )

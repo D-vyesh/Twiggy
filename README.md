@@ -5,13 +5,14 @@
 **AI-Powered Food Ordering Platform Built on Remote MCP (Streamable HTTP) with Code-Enforced Safety Guardrails**
 
 [![Live App](https://img.shields.io/badge/Live_App-twiggy.divyesh.site-F97316?style=for-the-badge&logo=vercel&logoColor=white)](https://twiggy.divyesh.site)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-6366F1?style=for-the-badge)](./RELEASE.md)
 [![Remote MCP](https://img.shields.io/badge/MCP_Server-%2Fmcp_Streamable_HTTP-E11D48?style=for-the-badge)](https://twiggy.divyesh.site/mcp)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![React 19 + TS](https://img.shields.io/badge/React_19-TypeScript_5.7-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/Tests-144_Passed-10B981?style=for-the-badge&logo=pytest&logoColor=white)](#5-verification-linting--tests)
+[![Tests](https://img.shields.io/badge/Tests-147_Passed-10B981?style=for-the-badge&logo=pytest&logoColor=white)](#5-verification-linting--tests)
 [![Eval Score](https://img.shields.io/badge/Evals-96.0%25_%7C_0_Violations-059669?style=for-the-badge)](#evaluation-results)
 
-[Live App](https://twiggy.divyesh.site) · [Architecture & Trade-Offs](./ARCHITECTURE.md) · [MCP Setup](#connect-to-twiggy-mcp-server-mcp) · [Evaluation Harness](./evals/README.md) · [Local Setup](#local-setup)
+[Live App](https://twiggy.divyesh.site) · [Release Notes (v1.0.1)](./RELEASE.md) · [Architecture & Trade-Offs](./ARCHITECTURE.md) · [MCP Setup](#connect-to-twiggy-mcp-server-mcp) · [Evaluation Harness](./evals/README.md) · [Local Setup](#local-setup)
 
 </div>
 
@@ -88,6 +89,7 @@ twiggy/
 ├── docker-compose.yml      # Optional local PostgreSQL 16 service
 ├── .env.example            # Documented environment variable template (no secrets)
 ├── ARCHITECTURE.md         # System diagrams, ERD, trust boundaries, streaming & engineering trade-offs
+├── RELEASE.md              # Versioned release notes (v1.0.1) & quality gate verification matrix
 └── README.md
 ```
 
@@ -170,7 +172,7 @@ docker run --rm -p 8080:8080 --env-file .env -e AUTO_SEED_ON_STARTUP=true twiggy
 ### 5. Verification, Linting & Tests
 
 ```bash
-# Backend tests (144 pytest tests) & Ruff lint
+# Backend tests (147 pytest tests) & Ruff lint
 # (On macOS / Linux, replace .venv/Scripts/ with .venv/bin/)
 cd backend
 .venv/Scripts/pytest -v
@@ -424,4 +426,4 @@ backend/.venv/Scripts/python evals/eval.py \
 | 2026-12-27 | M6 eval harness (`evals/eval.py`), `AsyncOpenAI` pool reset & fallback recovery, LLM context compaction, Vercel `/mcp` & `/.well-known/*` proxy fixes, live 25-intent eval | Antigravity coding assistant | Verified 88 passing `pytest` tests, `ruff` & `tsc -b` clean; ran live 25-intent eval (`96.0%` = 24/25, 0 violations), confirmed zero leaked tokens in `evals/results.json`, and ran headless browser E2E DOM checks |
 | 2026-12-27 | G1–G3 polish & Bonus B1 Voice, B2 Hinglish, B3 Group Orders, B4 Time & Weather — developed on isolated feature branches (`feature/* → staging → main`) | Antigravity coding assistant | Added 31 new tests (119 passing `pytest`: Hinglish gate/aliases, multi-turn Hinglish `/mcp`, mocked Open-Meteo cache/fallback, merged group guardrails & SSE); `ruff` & `npm run build` clean |
 | 2026-12-27 | Full local audit & hardening: cross-city ETA parity, `/api/eval/token` city fallback, numeric Hinglish edits (`"2 kar do"`), truncated reply recovery, curated WebP dish imagery | Antigravity coding assistant | Added regression & image tests (130 passing `pytest`), live TCP `/mcp` 8-tool & guardrail smoke test, full browser E2E audit (0 console errors, 0 failed requests across 143 calls), and fresh post-B1–B4 25-intent eval (`96.0%`, 0 violations) |
-| 2026-12-27 | Google OAuth 2.0 (PKCE + JWKS), Resend Email OTP & password reset, Dual-Pipeline Gemini AI / Manual onboarding, Remote MCP OAuth 2.1 + PKCE + DCR for Claude & Cursor, docs polish | Antigravity coding assistant | Added dedicated OAuth/OTP/Onboarding & MCP OAuth test suites (`test_auth_oauth_otp_and_onboarding.py`, `test_mcp_oauth_and_clients.py`), verified all **144 passing `pytest` tests**, validated `scripts/verify_mcp_clients.py` across Claude & Cursor flows, and audited `README.md` & `ARCHITECTURE.md` against the codebase |
+| 2026-12-27 | Google OAuth 2.0 (PKCE + JWKS) & proxy origin hardening, Resend SDK Email OTP & password reset, Dual-Pipeline Gemini AI / Manual onboarding, Remote MCP OAuth 2.1 + PKCE + DCR for Claude & Cursor, `v1.0.1` release notes | Antigravity coding assistant | Added OAuth/OTP/Onboarding & MCP OAuth test suites (`test_auth_oauth_otp_and_onboarding.py`, `test_mcp_oauth_and_clients.py`), preflight script `scripts/verify_google_oauth.py`, verified all **147 passing `pytest` tests**, validated `scripts/verify_mcp_clients.py`, and audited `README.md`, `ARCHITECTURE.md` & `RELEASE.md` |
