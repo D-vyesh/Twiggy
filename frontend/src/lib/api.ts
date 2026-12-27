@@ -6,6 +6,10 @@ import type {
   ChatSessionSummary,
   ChatTurn,
   ContextualSuggestions,
+  GroupOrder,
+  GroupOrderPlaced,
+  GroupOrderPreview,
+  GroupSafetyMode,
   HealthStatus,
   LoginPayload,
   Menu,
@@ -301,4 +305,115 @@ export function sendChatMessage(token: string, message: string, sessionId?: stri
     { method: "POST", body: JSON.stringify({ message, session_id: sessionId ?? undefined }) },
     token
   );
+}
+
+/* ------------------------ Group Orders (B3) ------------------------ */
+
+export function createGroupOrderRequest(
+  token: string,
+  payload: { restaurant_id: string; title: string; safety_mode: GroupSafetyMode }
+): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    "/api/group-orders",
+    { method: "POST", body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export function listGroupOrdersRequest(token: string): Promise<GroupOrder[]> {
+  return apiRequest<GroupOrder[]>("/api/group-orders", { method: "GET" }, token);
+}
+
+export function fetchGroupOrderRequest(token: string, shareCode: string): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}`,
+    { method: "GET" },
+    token
+  );
+}
+
+export function joinGroupOrderRequest(token: string, shareCode: string): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/join`,
+    { method: "POST" },
+    token
+  );
+}
+
+export function addGroupItemRequest(
+  token: string,
+  shareCode: string,
+  dishId: string,
+  quantity = 1
+): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/items`,
+    { method: "POST", body: JSON.stringify({ dish_id: dishId, quantity }) },
+    token
+  );
+}
+
+export function updateGroupItemRequest(
+  token: string,
+  shareCode: string,
+  itemId: string,
+  quantity: number
+): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/items/${encodeURIComponent(itemId)}`,
+    { method: "PATCH", body: JSON.stringify({ quantity }) },
+    token
+  );
+}
+
+export function previewGroupOrderRequest(
+  token: string,
+  shareCode: string
+): Promise<GroupOrderPreview> {
+  return apiRequest<GroupOrderPreview>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/preview`,
+    { method: "POST" },
+    token
+  );
+}
+
+export function placeGroupOrderRequest(
+  token: string,
+  shareCode: string,
+  confirmationId: string,
+  confirmHighValue: boolean
+): Promise<GroupOrderPlaced> {
+  return apiRequest<GroupOrderPlaced>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/place`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        confirmation_id: confirmationId,
+        confirm_high_value: confirmHighValue,
+      }),
+    },
+    token
+  );
+}
+
+export function cancelGroupOrderRequest(token: string, shareCode: string): Promise<GroupOrder> {
+  return apiRequest<GroupOrder>(
+    `/api/group-orders/${encodeURIComponent(shareCode)}/cancel`,
+    { method: "POST" },
+    token
+  );
+}
+
+export function streamGroupOrderEvents(
+  token: string,
+  shareCode: string,
+  onEvent: (event: string, data: unknown) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  return streamSSE(`/api/group-orders/${encodeURIComponent(shareCode)}/stream`, {
+    method: "GET",
+    token,
+    signal,
+    onEvent,
+  });
 }

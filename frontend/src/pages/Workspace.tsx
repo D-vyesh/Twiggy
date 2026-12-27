@@ -21,6 +21,7 @@ import { CheckoutModal } from "../cart/CheckoutModal";
 import { MobileCartBar } from "../cart/MobileCartBar";
 import { ChatPanel } from "../chat/ChatPanel";
 import { ExplorePanel } from "../explore/ExplorePanel";
+import { GroupOrderPanel } from "../group/GroupOrderPanel";
 import { AppHeader, MobileTabBar, TAB_ORDER, type WorkspaceTab } from "../layout/AppHeader";
 import { OrdersPanel } from "../orders/OrdersPanel";
 import { PreferencesCard } from "../profile/PreferencesCard";
@@ -30,9 +31,17 @@ interface WorkspaceProps {
   health: HealthStatus | null;
   healthError: string | null;
   onOpenProfile: () => void;
+  pendingGroupCode?: string | null;
+  onConsumePendingGroupCode?: () => void;
 }
 
-export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps) {
+export function Workspace({
+  health,
+  healthError,
+  onOpenProfile,
+  pendingGroupCode = null,
+  onConsumePendingGroupCode,
+}: WorkspaceProps) {
   const { token, user } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useHashTab<WorkspaceTab>(TAB_ORDER, "genie");
@@ -46,6 +55,14 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [contextSuggestions, setContextSuggestions] = useState<ContextualSuggestions | null>(null);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
+  const [incomingGroupCode, setIncomingGroupCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingGroupCode) return;
+    setIncomingGroupCode(pendingGroupCode);
+    setTab("group");
+    onConsumePendingGroupCode?.();
+  }, [pendingGroupCode, setTab, onConsumePendingGroupCode]);
 
   const prevStatusRef = useRef<Record<string, OrderStatus>>({});
 
@@ -220,6 +237,17 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
             />
           )}
           {tab === "explore" && <ExplorePanel onAskGenie={sendPromptToGenie} />}
+          {tab === "group" && (
+            <GroupOrderPanel
+              initialInviteCode={incomingGroupCode}
+              onConsumeInviteCode={() => setIncomingGroupCode(null)}
+              onOrderPlaced={(ord) => {
+                upsertOrder(ord);
+                setFocusedOrderId(ord.id);
+              }}
+              onCancelPlacedOrder={handleCancelOrder}
+            />
+          )}
           {tab === "orders" && (
             <OrdersPanel
               orders={orders}
