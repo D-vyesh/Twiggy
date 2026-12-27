@@ -32,6 +32,7 @@ from app.mcp_server import (
     create_mcp_server,
     mcp_oauth_router,
 )
+from app.services.email_service import get_email_delivery_mode
 from app.services.errors import DomainError
 
 RESERVED_SPA_PREFIXES = ("api", "mcp", "health", "docs", "redoc", "openapi.json", ".well-known")
@@ -114,6 +115,8 @@ def create_app() -> FastAPI:
             "llm_provider": settings.llm_provider,
             "llm_model": settings.llm_model,
             "llm_configured": bool(settings.llm_api_key.strip()),
+            "resend_configured": settings.resend_configured,
+            "email_delivery_mode": get_email_delivery_mode(),
             "restaurants_count": int(rest_count),
             "open_restaurants_count": int(open_count),
             "closed_restaurants_count": int(rest_count - open_count),

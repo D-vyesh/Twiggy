@@ -1,20 +1,28 @@
-"""Transactional email sender service powered by Resend (with safe local-dev fallback)."""
+"""Transactional email sender service powered by the official Resend Python SDK."""
 
 from __future__ import annotations
 
+import asyncio
 import html
+import inspect
 import logging
-from typing import Literal, Protocol
+import threading
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal, Protocol
 
-import httpx
+import resend
+from resend.exceptions import ResendError
 
 from app.config import get_settings
 from app.services.errors import DomainError
 
 logger = logging.getLogger(__name__)
 
-RESEND_EMAILS_URL = "https://api.resend.com/emails"
 OtpPurpose = Literal["signup", "password_reset"]
+ResendSendCallable = Callable[
+    [resend.Emails.SendParams, resend.Emails.SendOptions | None],
+    dict[str, Any] | Awaitable[dict[str, Any]],
+]
 
 
 class EmailSender(Protocol):
@@ -30,7 +38,7 @@ class EmailSender(Protocol):
         purpose: OtpPurpose,
         ttl_minutes: int,
         idempotency_key: str | None = None,
-    ) -> None: ...
+    ) -> str | None: ...
 
 
 def _render_otp_email(
@@ -106,8 +114,48 @@ def _render_otp_email(
     return subject, html_body, text_body
 
 
+def _build_resend_error_hint(err_msg: str) -> str:
+    """Return an actionable configuration hint for common Resend domain/permission errors."""
+    lowered = err_msg.lower()
+    if (
+        "verify a domain" in lowered
+        or "testing emails" in lowered
+        or "domain is not verified" in lowered
+        or "not verified" in lowered
+    ):
+        return (
+            " (Verify your sender domain in Resend -> Domains and set RESEND_FROM_EMAIL "
+            "to an address on that verified domain.)"
+        )
+    if (
+        "restricted" in lowered
+        or "not allowed to send" in lowered
+        or "domain mismatch" in lowered
+        or ("domain" in lowered and ("api key" in lowered or "permission" in lowered))
+    ):
+        return (
+            " (Ensure RESEND_FROM_EMAIL uses the exact domain allowed by your Resend API key, "
+            "for example: Twiggy Genie <twiggy@divyesh.site>.)"
+        )
+    return ""
+
+
+_resend_sync_lock = threading.Lock()
+_TRANSIENT_RETRY_DELAYS_SEC: tuple[float, ...] = (0.4, 1.0)
+
+
+def _send_via_resend_sync(
+    api_key: str,
+    params: resend.Emails.SendParams,
+    options: resend.Emails.SendOptions | None,
+) -> dict[str, Any]:
+    with _resend_sync_lock:
+        resend.api_key = api_key
+        return dict(resend.Emails.send(params, options=options))
+
+
 class ResendEmailSender:
-    """Async Resend REST API email sender using httpx (zero blocking calls)."""
+    """Async transactional OTP sender backed by the official Resend Python SDK."""
 
     delivery_mode = "resend"
 
@@ -116,11 +164,34 @@ class ResendEmailSender:
         *,
         api_key: str,
         from_email: str,
-        http_client: httpx.AsyncClient | None = None,
+        send_fn: ResendSendCallable | None = None,
+        retry_delays: tuple[float, ...] = _TRANSIENT_RETRY_DELAYS_SEC,
     ) -> None:
         self._api_key = api_key.strip()
         self._from_email = from_email.strip()
-        self._http_client = http_client
+        self._send_fn = send_fn
+        self._retry_delays = retry_delays
+
+    async def _invoke_sdk(
+        self,
+        params: resend.Emails.SendParams,
+        options: resend.Emails.SendOptions | None,
+        *,
+        attempt: int,
+        total_attempts: int,
+    ) -> dict[str, Any]:
+        if self._send_fn is not None:
+            maybe_resp = self._send_fn(params, options)
+            resp = await maybe_resp if inspect.isawaitable(maybe_resp) else maybe_resp
+            return dict(resp) if isinstance(resp, dict) else {}
+
+        # Prefer native async httpx SDK; on final retry after transport failure, fall back to sync SDK
+        if attempt == total_attempts and total_attempts > 1:
+            return await asyncio.to_thread(_send_via_resend_sync, self._api_key, params, options)
+
+        resend.api_key = self._api_key
+        resp = await resend.Emails.send_async(params, options=options)
+        return dict(resp) if isinstance(resp, dict) else {}
 
     async def send_otp_email(
         self,
@@ -130,71 +201,103 @@ class ResendEmailSender:
         purpose: OtpPurpose,
         ttl_minutes: int,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> str | None:
         subject, html_body, text_body = _render_otp_email(
             otp_code=otp_code,
             purpose=purpose,
             ttl_minutes=ttl_minutes,
         )
-        headers = {
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-        }
-        if idempotency_key:
-            headers["Idempotency-Key"] = idempotency_key
-
-        payload = {
+        params: resend.Emails.SendParams = {
             "from": self._from_email,
             "to": [to_email],
             "subject": subject,
             "html": html_body,
             "text": text_body,
+            "tags": [
+                {"name": "app", "value": "twiggy-genie"},
+                {"name": "purpose", "value": purpose},
+            ],
         }
+        options: resend.Emails.SendOptions | None = None
+        if idempotency_key:
+            # Prevent mail clients (e.g. Gmail) from collapsing consecutive OTP codes into one thread
+            params["headers"] = {"X-Entity-Ref-ID": idempotency_key}
+            options = {"idempotency_key": idempotency_key}
 
-        try:
-            if self._http_client is not None:
-                resp = await self._http_client.post(
-                    RESEND_EMAILS_URL,
-                    headers=headers,
-                    json=payload,
-                    timeout=10.0,
-                )
-            else:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(
-                        RESEND_EMAILS_URL,
-                        headers=headers,
-                        json=payload,
-                    )
-        except httpx.HTTPError as exc:
-            logger.exception("Network error sending OTP email via Resend")
-            raise DomainError(
-                "Could not reach the email delivery service. Please try again in a moment.",
-                code="EMAIL_DELIVERY_FAILED",
-                status_code=502,
-            ) from exc
-
-        if resp.status_code >= 400:
-            err_msg = ""
+        total_attempts = 1 + len(self._retry_delays)
+        resp: dict[str, Any] = {}
+        for attempt in range(1, total_attempts + 1):
             try:
-                body = resp.json()
-                if isinstance(body, dict):
-                    err_msg = str(body.get("message") or body.get("error") or "")
-            except Exception:  # noqa: BLE001
-                err_msg = resp.text[:200]
-            logger.error("Resend API error (%s): %s", resp.status_code, err_msg)
-            hint = ""
-            if "verify a domain" in err_msg.lower() or "testing emails" in err_msg.lower():
-                hint = (
-                    " (Resend sandbox mode only sends to your own Resend account email; "
-                    "verify your domain in Resend and set RESEND_FROM_EMAIL for public signups.)"
+                resp = await self._invoke_sdk(
+                    params,
+                    options,
+                    attempt=attempt,
+                    total_attempts=total_attempts,
                 )
-            raise DomainError(
-                f"Failed to send verification email.{hint}",
-                code="EMAIL_DELIVERY_FAILED",
-                status_code=502,
-                details={"provider_status": resp.status_code},
-            )
+                break
+            except ResendError as exc:
+                err_msg = str(exc.message or exc)
+                err_type = str(exc.error_type or "")
+                raw_code = exc.code
+                if err_type == "HttpClientError":
+                    if attempt < total_attempts:
+                        delay = self._retry_delays[attempt - 1]
+                        logger.warning(
+                            "Transient Resend transport error on attempt %s/%s; retrying in %.1fs",
+                            attempt,
+                            total_attempts,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    logger.exception("Network error sending OTP email via Resend SDK")
+                    raise DomainError(
+                        "Could not reach the email delivery service. Please try again in a moment.",
+                        code="EMAIL_DELIVERY_FAILED",
+                        status_code=502,
+                    ) from exc
+
+                logger.error(
+                    "Resend API error (code=%s, type=%s): %s",
+                    raw_code,
+                    err_type or "unknown",
+                    err_msg,
+                )
+                hint = _build_resend_error_hint(err_msg)
+                details: dict[str, Any] = {"provider_status": raw_code}
+                if err_type:
+                    details["provider_error_type"] = err_type
+                raise DomainError(
+                    f"Failed to send verification email.{hint}",
+                    code="EMAIL_DELIVERY_FAILED",
+                    status_code=502,
+                    details=details,
+                ) from exc
+            except Exception as exc:
+                if attempt < total_attempts:
+                    delay = self._retry_delays[attempt - 1]
+                    logger.warning(
+                        "Transient unexpected Resend error on attempt %s/%s; retrying in %.1fs",
+                        attempt,
+                        total_attempts,
+                        delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                logger.exception("Unexpected error sending OTP email via Resend SDK")
+                raise DomainError(
+                    "Could not reach the email delivery service. Please try again in a moment.",
+                    code="EMAIL_DELIVERY_FAILED",
+                    status_code=502,
+                ) from exc
+
+        email_id = str(resp.get("id")) if isinstance(resp, dict) and resp.get("id") else None
+        logger.info(
+            "Sent OTP email via Resend (purpose=%s, email_id=%s)",
+            purpose,
+            email_id or "unknown",
+        )
+        return email_id
 
 
 class ConsoleDevEmailSender:
@@ -210,7 +313,7 @@ class ConsoleDevEmailSender:
         purpose: OtpPurpose,
         ttl_minutes: int,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> str | None:
         logger.warning(
             "[DEV OTP EMAIL] purpose=%s to=%s code=%s (expires in %sm; set RESEND_API_KEY to send live emails)",
             purpose,
@@ -218,6 +321,7 @@ class ConsoleDevEmailSender:
             otp_code,
             ttl_minutes,
         )
+        return None
 
 
 _custom_email_sender: EmailSender | None = None
@@ -227,6 +331,20 @@ def set_email_sender(sender: EmailSender | None) -> None:
     """Override the active email sender (used in unit tests)."""
     global _custom_email_sender
     _custom_email_sender = sender
+
+
+def get_email_delivery_mode() -> Literal["resend", "console_dev", "unconfigured"]:
+    """Return the active non-secret email delivery mode for health/diagnostics."""
+    if _custom_email_sender is not None:
+        mode = getattr(_custom_email_sender, "delivery_mode", "resend")
+        return "console_dev" if mode == "console_dev" else "resend"
+
+    settings = get_settings()
+    if settings.resend_configured:
+        return "resend"
+    if settings.app_env.strip().lower() in {"staging", "production"}:
+        return "unconfigured"
+    return "console_dev"
 
 
 def get_email_sender() -> EmailSender:

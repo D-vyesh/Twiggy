@@ -7,8 +7,8 @@
       - Environment "staging": requires checked-out branch `staging` -> deploys `twiggy-genie-staging` (min-instances=0).
     Builds remotely via Google Cloud Build (no local Docker required) and verifies `/health`.
 .EXAMPLE
-    .\scripts\deploy-gcp.ps1 -Environment staging -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg"
-    .\scripts\deploy-gcp.ps1 -Environment production -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg"
+    .\scripts\deploy-gcp.ps1 -Environment staging -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg" -ResendApiKeySecretName "twiggy-resend-api-key"
+    .\scripts\deploy-gcp.ps1 -Environment production -ProjectId "twiggy-518609" -CloudSqlInstance "twiggy-518609:asia-south1:twiggy-pg" -ResendApiKeySecretName "twiggy-resend-api-key"
 #>
 [CmdletBinding()]
 param(
@@ -23,7 +23,7 @@ param(
     [string]$DatabaseSecretName = "",
     [string]$LlmApiKeySecretName = "twiggy-llm-api-key",
     [string]$PublicAppUrl = "",
-    [string]$ResendFromEmail = "Twiggy Genie <noreply@twiggy.divyesh.site>",
+    [string]$ResendFromEmail = "Twiggy Genie <twiggy@divyesh.site>",
     [string]$GoogleClientIdSecretName = "",
     [string]$GoogleClientSecretName = "",
     [string]$ResendApiKeySecretName = "",
@@ -126,6 +126,8 @@ if ($GoogleClientSecretName) {
 }
 if ($ResendApiKeySecretName) {
     $secretList += "RESEND_API_KEY=${ResendApiKeySecretName}:latest"
+} else {
+    Write-Warning "No -ResendApiKeySecretName provided. Email OTP signup & password reset will return 503 EMAIL_SERVICE_NOT_CONFIGURED in $Environment unless RESEND_API_KEY is mounted."
 }
 $secrets = $secretList -join ","
 

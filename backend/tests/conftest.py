@@ -16,15 +16,22 @@ from app.db.seed import seed_database
 from app.db.session import dispose_db, get_session_factory, init_db
 from app.main import create_app
 from app.services.context_service import clear_weather_cache
+from app.services.email_service import set_email_sender
 
 
 @pytest.fixture(autouse=True)
-def disable_live_weather_in_tests(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Keep automated tests offline & deterministic unless a test explicitly enables Open-Meteo."""
+def isolate_external_services_in_tests(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep automated tests offline & deterministic regardless of local .env credentials."""
     settings = get_settings()
     monkeypatch.setattr(settings, "weather_fetch_enabled", False)
+    monkeypatch.setattr(settings, "resend_api_key", "")
+    monkeypatch.setattr(settings, "google_client_id", "")
+    monkeypatch.setattr(settings, "google_client_secret", "")
+    monkeypatch.setattr(settings, "auth_allow_direct_signup", None)
+    set_email_sender(None)
     clear_weather_cache()
     yield
+    set_email_sender(None)
     clear_weather_cache()
 
 

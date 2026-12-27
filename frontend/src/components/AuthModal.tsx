@@ -360,6 +360,23 @@ export function AuthModal({ isOpen, onClose, initialMode = "login" }: AuthModalP
     }
   };
 
+  const handleResendResetOtp = async () => {
+    if (resendCooldown > 0 || resending) return;
+    setError(null);
+    setResending(true);
+    try {
+      const res = await requestPasswordReset({ email: email.trim() });
+      setOtpCode("");
+      setOtpNotice(res.message);
+      setResendCooldown(res.resend_cooldown_seconds);
+      toast.info("New reset code sent", { description: res.message });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not resend password reset code");
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleResetConfirm = async (e: FormEvent) => {
     e.preventDefault();
     if (otpCode.length !== 6) {
@@ -843,16 +860,28 @@ export function AuthModal({ isOpen, onClose, initialMode = "login" }: AuthModalP
               >
                 Update password &amp; sign in
               </Button>
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setView("login");
-                }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
-              </button>
+              <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setView("login");
+                  }}
+                  className="inline-flex items-center gap-1 font-semibold text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-white"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resendCooldown > 0 || resending}
+                  onClick={() => void handleResendResetOtp()}
+                  className="inline-flex items-center gap-1 font-semibold text-brand-600 disabled:cursor-not-allowed disabled:text-stone-400 dark:text-brand-400"
+                >
+                  <RefreshCw className={cn("h-3.5 w-3.5", resending && "animate-spin")} />
+                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}
+                </button>
+              </div>
             </form>
           )}
         </div>

@@ -97,6 +97,8 @@ export interface HealthStatus {
   llm_provider: string;
   llm_model: string;
   llm_configured?: boolean;
+  resend_configured?: boolean;
+  email_delivery_mode?: "resend" | "console_dev" | "unconfigured" | string;
   restaurants_count: number;
   open_restaurants_count: number;
   closed_restaurants_count: number;

@@ -17,13 +17,21 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import AsyncClient
+from resend.exceptions import ResendError
 from sqlalchemy import select
 
 from app.config import get_settings
 from app.db.models import Dish, EmailOtpVerification, OAuthExchangeCode, Restaurant, User, utcnow
 from app.db.session import dispose_db, get_session_factory, init_db
 from app.services.auth_service import hash_token
-from app.services.email_service import OtpPurpose, ResendEmailSender, set_email_sender
+from app.services.email_service import (
+    ConsoleDevEmailSender,
+    OtpPurpose,
+    ResendEmailSender,
+    get_email_sender,
+    set_email_sender,
+)
+from app.services.errors import DomainError
 from app.services.google_oauth_service import (
     GOOGLE_JWKS_URL,
     GOOGLE_TOKEN_URL,
@@ -127,36 +135,184 @@ async def test_auth_providers_and_direct_signup_gate(
 
 
 @pytest.mark.asyncio
-async def test_resend_http_sender_formats_branded_request() -> None:
-    captured: list[httpx.Request] = []
+async def test_resend_sdk_sender_formats_branded_request() -> None:
+    captured: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured.append(request)
-        return httpx.Response(200, json={"id": "email_123"})
+    async def fake_send(
+        params: dict[str, Any], options: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        captured.append((dict(params), dict(options) if options is not None else None))
+        return {"id": "email_123"}
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock_http:
-        sender = ResendEmailSender(
-            api_key="re_live_mock",
-            from_email="Twiggy Genie <noreply@twiggy.divyesh.site>",
-            http_client=mock_http,
+    sender = ResendEmailSender(
+        api_key="re_live_mock",
+        from_email="Twiggy Genie <twiggy@divyesh.site>",
+        send_fn=fake_send,
+    )
+    email_id = await sender.send_otp_email(
+        to_email="user@example.com",
+        otp_code="482910",
+        purpose="signup",
+        ttl_minutes=10,
+        idempotency_key="otp-key-1",
+    )
+
+    assert email_id == "email_123"
+    assert len(captured) == 1
+    sent_params, sent_options = captured[0]
+    assert sent_params["from"] == "Twiggy Genie <twiggy@divyesh.site>"
+    assert sent_params["to"] == ["user@example.com"]
+    assert "482910" in sent_params["subject"]
+    assert "4 8 2 9 1 0" in sent_params["html"]
+    assert "482910" in sent_params["text"]
+    assert sent_params["headers"] == {"X-Entity-Ref-ID": "otp-key-1"}
+    assert {"name": "app", "value": "twiggy-genie"} in sent_params["tags"]
+    assert {"name": "purpose", "value": "signup"} in sent_params["tags"]
+    assert sent_options == {"idempotency_key": "otp-key-1"}
+
+
+@pytest.mark.asyncio
+async def test_resend_sdk_sender_handles_errors_and_domain_hints() -> None:
+    async def raise_unverified(_params: dict[str, Any], _options: dict[str, Any] | None) -> dict[str, Any]:
+        raise ResendError(
+            code=403,
+            error_type="validation_error",
+            message="The divyesh.site domain is not verified. Please add DNS records.",
+            suggested_action="Verify your domain in Resend.",
         )
-        await sender.send_otp_email(
+
+    sender_unverified = ResendEmailSender(
+        api_key="re_live_mock",
+        from_email="Twiggy Genie <twiggy@divyesh.site>",
+        send_fn=raise_unverified,
+    )
+    with pytest.raises(DomainError) as exc_unverified:
+        await sender_unverified.send_otp_email(
             to_email="user@example.com",
-            otp_code="482910",
+            otp_code="123456",
             purpose="signup",
             ttl_minutes=10,
-            idempotency_key="otp-key-1",
+        )
+    assert exc_unverified.value.status_code == 502
+    assert exc_unverified.value.code == "EMAIL_DELIVERY_FAILED"
+    assert exc_unverified.value.details["provider_status"] == 403
+    assert "Resend -> Domains" in exc_unverified.value.message
+
+    async def raise_restricted(_params: dict[str, Any], _options: dict[str, Any] | None) -> dict[str, Any]:
+        raise ResendError(
+            code=401,
+            error_type="restricted_api_key",
+            message="This API key is restricted to only send emails from divyesh.site.",
+            suggested_action="Use an allowed domain.",
         )
 
-    assert len(captured) == 1
-    req = captured[0]
-    assert req.headers["Authorization"] == "Bearer re_live_mock"
-    assert req.headers["Idempotency-Key"] == "otp-key-1"
-    sent_json = json.loads(req.content.decode("utf-8"))
-    assert sent_json["to"] == ["user@example.com"]
-    assert "482910" in sent_json["subject"]
-    assert "4 8 2 9 1 0" in sent_json["html"]
-    assert "482910" in sent_json["text"]
+    sender_restricted = ResendEmailSender(
+        api_key="re_live_mock",
+        from_email="Twiggy Genie <onboarding@resend.dev>",
+        send_fn=raise_restricted,
+    )
+    with pytest.raises(DomainError) as exc_restricted:
+        await sender_restricted.send_otp_email(
+            to_email="user@example.com",
+            otp_code="123456",
+            purpose="password_reset",
+            ttl_minutes=10,
+        )
+    assert exc_restricted.value.status_code == 502
+    assert exc_restricted.value.code == "EMAIL_DELIVERY_FAILED"
+    assert "RESEND_FROM_EMAIL" in exc_restricted.value.message
+
+    async def raise_network(_params: dict[str, Any], _options: dict[str, Any] | None) -> dict[str, Any]:
+        raise ResendError(
+            code=500,
+            error_type="HttpClientError",
+            message="connection reset by peer",
+            suggested_action="Retry",
+        )
+
+    sender_net = ResendEmailSender(
+        api_key="re_live_mock",
+        from_email="Twiggy Genie <twiggy@divyesh.site>",
+        send_fn=raise_network,
+        retry_delays=(0.0,),
+    )
+    with pytest.raises(DomainError) as exc_net:
+        await sender_net.send_otp_email(
+            to_email="user@example.com",
+            otp_code="123456",
+            purpose="signup",
+            ttl_minutes=10,
+        )
+    assert exc_net.value.status_code == 502
+    assert exc_net.value.code == "EMAIL_DELIVERY_FAILED"
+    assert "Could not reach" in exc_net.value.message
+
+    # Transient HttpClientError recovers cleanly on retry with the exact same idempotency key
+    flaky_calls: list[dict[str, Any] | None] = []
+
+    async def flaky_once(
+        _params: dict[str, Any], options: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        flaky_calls.append(options)
+        if len(flaky_calls) == 1:
+            raise ResendError(
+                code=500,
+                error_type="HttpClientError",
+                message="transient TLS reset",
+                suggested_action="Retry",
+            )
+        return {"id": "email_retry_ok"}
+
+    sender_flaky = ResendEmailSender(
+        api_key="re_live_mock",
+        from_email="Twiggy Genie <twiggy@divyesh.site>",
+        send_fn=flaky_once,
+        retry_delays=(0.0,),
+    )
+    retry_id = await sender_flaky.send_otp_email(
+        to_email="user@example.com",
+        otp_code="654321",
+        purpose="signup",
+        ttl_minutes=10,
+        idempotency_key="otp-retry-key",
+    )
+    assert retry_id == "email_retry_ok"
+    assert flaky_calls == [
+        {"idempotency_key": "otp-retry-key"},
+        {"idempotency_key": "otp-retry-key"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_email_sender_resolution_and_health_readiness(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_email_sender(None)
+    settings = get_settings()
+
+    monkeypatch.setattr(settings, "resend_api_key", "re_test_live_123")
+    monkeypatch.setattr(settings, "resend_from_email", "Twiggy Genie <twiggy@divyesh.site>")
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert isinstance(get_email_sender(), ResendEmailSender)
+    health_live = (await client.get("/health")).json()
+    assert health_live["resend_configured"] is True
+    assert health_live["email_delivery_mode"] == "resend"
+
+    monkeypatch.setattr(settings, "resend_api_key", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+    assert isinstance(get_email_sender(), ConsoleDevEmailSender)
+    health_dev = (await client.get("/health")).json()
+    assert health_dev["resend_configured"] is False
+    assert health_dev["email_delivery_mode"] == "console_dev"
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    with pytest.raises(DomainError) as exc_prod:
+        get_email_sender()
+    assert exc_prod.value.status_code == 503
+    assert exc_prod.value.code == "EMAIL_SERVICE_NOT_CONFIGURED"
+    health_unconf = (await client.get("/health")).json()
+    assert health_unconf["resend_configured"] is False
+    assert health_unconf["email_delivery_mode"] == "unconfigured"
 
 
 @pytest.mark.asyncio
