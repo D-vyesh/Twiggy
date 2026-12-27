@@ -480,6 +480,17 @@ async def test_eval_token_always_creates_fresh_isolated_users_and_validates(
     min_resp = await client.post("/api/eval/token", json={"diet": "veg"})
     assert min_resp.status_code == 200
 
+    # Explicit budget=null falls back to default 500 instead of 422
+    null_budget_resp = await client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": [], "city": "Delhi", "budget": None},
+    )
+    assert null_budget_resp.status_code == 200
+    null_budget_tok = null_budget_resp.json()["token"]
+    null_budget_me = await client.get("/api/auth/me", headers=_auth_headers(null_budget_tok))
+    assert null_budget_me.status_code == 200
+    assert null_budget_me.json()["default_budget"] == 500
+
     # Two identical calls create two completely distinct users
     payload = {"diet": "jain", "allergens": ["gluten"], "city": "Delhi", "budget": 500}
     tok_1 = (await client.post("/api/eval/token", json=payload)).json()["token"]

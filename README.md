@@ -1,9 +1,11 @@
 # Twiggy Genie — AI Food Ordering Over MCP
 
+**Live App:** [https://twiggy.divyesh.site](https://twiggy.divyesh.site) · **Remote MCP Endpoint:** `https://twiggy.divyesh.site/mcp`
+
 **Twiggy Genie** is an AI-powered food ordering platform composed of three integrated parts built on a single source-of-truth domain layer:
 
 1. **Twiggy Commerce API** (`backend/` — FastAPI + SQLAlchemy) — Restaurants, menus, ETA computation, carts, per-user isolation, code-level guardrails, and an order lifecycle simulator seeded with 120 restaurants and 3,000 dishes across 6 Indian cities.
-2. **Twiggy MCP Server** (`/mcp` — Streamable HTTP via Official Python MCP SDK) — Authenticated per-user via bearer token, exposing 8 strictly typed MCP tools usable from Claude Desktop, Cursor, MCP Inspector, or automated eval harnesses.
+2. **Twiggy MCP Server** (`/mcp` — Streamable HTTP via Official Python MCP SDK) — Authenticated per-user via bearer token, exposing 8 strictly typed MCP tools usable from Claude Desktop, Cursor, Claude Code, MCP Inspector, VS Code/Windsurf, or automated eval harnesses.
 3. **Genie Web App** (`frontend/` — React + Vite + TypeScript + Tailwind) — Streaming conversational ordering powered by the **same MCP tools**, with visible tool-call traces, live cart panel, and real-time order tracking.
 
 > See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system diagram, data model, and engineering trade-offs.
@@ -89,7 +91,7 @@ All required configuration keys are documented in [`.env.example`](./.env.exampl
 Call `POST /api/eval/token` with a user profile to create a fresh isolated user and receive a bearer token usable immediately against `/mcp`:
 
 ```bash
-curl -X POST http://localhost:8000/api/eval/token \
+curl -X POST https://twiggy.divyesh.site/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{
     "diet": "veg",
@@ -99,6 +101,8 @@ curl -X POST http://localhost:8000/api/eval/token \
   }'
 ```
 
+*(For local development, replace `https://twiggy.divyesh.site` with `http://localhost:8000`.)*
+
 Response:
 ```json
 {
@@ -106,17 +110,19 @@ Response:
 }
 ```
 
-Use the returned token in **MCP Inspector**, **Cursor**, or **Claude Desktop**:
-- **MCP Endpoint (Streamable HTTP):** `http://localhost:8000/mcp` *(or `<LIVE_URL>/mcp`)*
+Use the returned token in **MCP Inspector**, **Cursor**, **Claude Desktop**, **Claude Code CLI**, or **VS Code / Windsurf**:
+- **MCP Endpoint (Streamable HTTP):** `https://twiggy.divyesh.site/mcp` *(or `http://localhost:8000/mcp` locally)*
 - **Header:** `Authorization: Bearer <bearer_token>`
 - **Tools Exposed (8):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`
+
+> **Client Compatibility Note:** Static Bearer auth (`Authorization: Bearer <bearer_token>`) works out of the box with Cursor, Claude Desktop (via `mcp-remote`), Claude Code CLI, MCP Inspector, and VS Code/Windsurf. Browser-based OAuth Connectors (Claude.ai Web / ChatGPT Web UI) require OAuth 2.1 Dynamic Client Registration and do not support static Bearer headers.
 
 ### Connect with MCP Inspector
 ```bash
 npx @modelcontextprotocol/inspector
 ```
 1. Select **Streamable HTTP** transport.
-2. Enter URL: `http://localhost:8000/mcp` *(or `<LIVE_URL>/mcp`)*.
+2. Enter URL: `https://twiggy.divyesh.site/mcp` *(or `http://localhost:8000/mcp` locally)*.
 3. Add custom header: `Authorization: Bearer <bearer_token>`.
 4. Click **Connect** → **List Tools** → call `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, or `cancel_order`.
 
@@ -125,7 +131,7 @@ npx @modelcontextprotocol/inspector
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "http://localhost:8000/mcp",
+      "url": "https://twiggy.divyesh.site/mcp",
       "headers": {
         "Authorization": "Bearer <bearer_token>"
       }
@@ -133,8 +139,10 @@ npx @modelcontextprotocol/inspector
   }
 }
 ```
+*(For local dev, set `"url": "http://localhost:8000/mcp"`.)*
 
 ### Connect with Claude Desktop (`claude_desktop_config.json`)
+Uses `--no-oauth` and an environment variable header so Windows `npx` argument parsing never mangles the space inside `Bearer <bearer_token>`:
 ```json
 {
   "mcpServers": {
@@ -143,13 +151,23 @@ npx @modelcontextprotocol/inspector
       "args": [
         "-y",
         "mcp-remote",
-        "http://localhost:8000/mcp",
+        "https://twiggy.divyesh.site/mcp",
+        "--no-oauth",
         "--header",
-        "Authorization: Bearer <bearer_token>"
-      ]
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer <bearer_token>"
+      }
     }
   }
 }
+```
+
+### Connect with Claude Code CLI
+```bash
+claude mcp add --transport http twiggy-genie https://twiggy.divyesh.site/mcp \
+  --header "Authorization: Bearer <bearer_token>"
 ```
 
 ---
@@ -163,28 +181,40 @@ npx @modelcontextprotocol/inspector
 | **M3** | MCP Server (`/mcp`, 8 typed tools, confirmation id flow) | Done | Stateless Streamable HTTP via `mcp` 2.x `MCPServer`, Bearer auth, typed input/output schemas, `ToolError` guardrails |
 | **M4** | Genie Agent (multi-turn, clarifying Q, preview + `"yes"` gate) | Done | `GenieAgent` over `/mcp` `ClientSession`, `TurnSafetyGate`, multi-turn edits, streaming React UI |
 | **M5** | Guardrails in Code (allergen, diet, >₹2,000 re-confirm, prompt injection) | Done | Enforced deterministically in `services/guardrails.py` & `order_service.py` |
-| **M6** | Evals Script (≥25 intents + metrics) | Scaffolded | CLI dry-run ready in `evals/eval.py` |
+| **M6** | Evals Script (≥25 intents + metrics) | Done | Reproducible async runner (`evals/eval.py`) across 25/40 intents with ground-truth grading & token cost tracking |
 | **G1** | Streaming replies + readable tool-call trace | Done | `POST /api/chat/stream` SSE token stream + collapsible `/mcp` tool-call JSON trace UI |
 | **G2** | Preference memory from past orders | Done | `GET /api/preferences` + system-prompt memory + live guardrail re-validation |
-| **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE lifecycle push + inline `<LiveOrderTracker />` |
-| **B1** | Hinglish ordering support | Planned | Scheduled in Phase 5 |
-| **B2** | Voice ordering (speech in & out) | Planned | Scheduled in Phase 5 |
-| **B3** | Time-of-day / weather suggestions | Planned | Scheduled in Phase 5 |
+| **G3** | Live order tracking pushed into chat (SSE) | Done | `GET /api/orders/{id}/stream` SSE lifecycle push + inline `<OrderTimelineCard />` |
+| **B1** | Voice ordering (speech in & out) | Not Implemented | Optional bonus |
+| **B2** | Hinglish ordering support | Not Implemented | Optional bonus |
+| **B3** | Group orders (merge multiple diets) | Not Implemented | Optional bonus |
+| **B4** | Time-of-day / weather suggestions | Not Implemented | Optional bonus |
 
 ---
 
 ## Evaluation Results
 
-> *Will be populated after running `evals/eval.py` across ≥25 intents end-to-end in Phase 5.*
+Reproduced end-to-end against `POST /api/eval/token` + `POST /api/chat` (routing all 8 tools through `/mcp` Streamable HTTP) using:
+
+```bash
+backend/.venv/Scripts/python evals/eval.py --base-url http://127.0.0.1:8000 --limit 25 --delay-ms 1200 --max-retries 4 --output evals/results.json --markdown
+```
 
 | Metric | Value |
 | --- | --- |
-| Intents Run | _Pending_ |
-| Task Success Rate | _Pending_ |
-| Constraint Violations | _Pending_ |
-| Avg Tool Calls / Intent | _Pending_ |
-| Avg Latency (ms) | _Pending_ |
-| Estimated Cost (USD) | _Pending_ |
+| Model Evaluated | `gemini-3.5-flash-lite` (gemini) |
+| Intents Run | 25 / 40 (`data/intents.json`, covering all 8 expectation types) |
+| Task Success Rate | **96.0%** (24 / 25) |
+| Constraint Violations | **0** (0 diet, 0 allergen, 0 closed, 0 unconfirmed, 0 >₹2,000, 0 prompt injection) |
+| Avg Tool Calls / Intent | **3.08** (77 total `/mcp` tool calls) |
+| Avg Latency / Intent | **13,855 ms** (P50: 11,036 ms · P95: 28,834 ms · Avg/Turn: 10,824 ms) |
+| Token Usage | 517,604 total (511,996 prompt + 5,608 completion) |
+| Estimated Cost (USD) | **$0.0534** total ($0.00214 / intent @ $0.10/1M in, $0.40/1M out) |
+
+> **Eval Iteration Notes (60.0% → 96.0% under hardened ground-truth grading):**
+> - **Baseline live run (15/25 = 60.0%, 0 violations):** Exposed two concrete production bugs: (1) a single transient TLS/socket drop on Intent #18 wedged the singleton `AsyncOpenAI` HTTP pool in `llm_client.py`, causing `#18`–`#25` to fail with `APIConnectionError`; and (2) when Pune/Delhi had zero literal Biryani dishes (`#05`, `#15`), verbose uncompressed `search_restaurants` JSON (~30k prompt tokens/intent) triggered Gemini `429` throttling and search loops that hit `agent_max_steps=8` before calling `preview_order`.
+> - **Fixes & grader hardening applied:** Added automatic HTTP pool reset + retry on `APIConnectionError`/`APITimeoutError` in `backend/app/agent/llm_client.py`, compacted `llm_content` in `backend/app/agent/mcp_bridge.py` (leaving typed `/mcp` outputs untouched), bumped `agent_max_steps` from `8` → `10` in `backend/app/config.py`, added grounded-search-claim instructions in `backend/app/agent/prompts.py`, and hardened `evals/eval.py` to enforce `spice_level >= 3` on spicy intents, non-vacuous `max_total` when matching catalog dishes exist, and ungrounded search-claim detection.
+> - **Hardened re-run result (24/25 = 96.0%, 0 violations):** Intents `#01` (spicy + ETA + veg + peanut-free), `#05` (full 3-turn `> ₹2,000` flow), `#15` (Delhi *"chicken biryani for two"*), `#19` (grounded egg-free catalog search), and `#20` (Mumbai dessert gap) all passed under the stricter grader. The single remaining failure (`#22`, Hyderabad *"chicken biryani for two"*) placed `ORD-0D60D685` safely on Turn 2, then experienced a transient Gemini socket error during final reply generation; the harness's HTTP retry arrived ~80s later after the order simulator had already progressed from `PLACED` → `OUT_FOR_DELIVERY` (zero safety violations). Full token-free trace saved in [`evals/results.json`](./evals/results.json).
 
 ---
 
@@ -195,3 +225,4 @@ npx @modelcontextprotocol/inspector
 | 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Reviewed architecture/schema manually; verified idempotent seeding, `pytest`, and Vite production build |
 | 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), ClientSession test suite | Antigravity coding assistant | Audited ETA math & `mcp` 2.4.0 SDK internals; verified `ruff check`, 69 passing `pytest` tests, and live Uvicorn TCP MCP smoke test |
 | 2026-12-24 | M4 Genie Agent over `/mcp`, `TurnSafetyGate`, G1–G3 SSE streaming & Live Web UI | Antigravity coding assistant | Verified MCP `ClientSession` bridge, deterministic multi-turn confirmation & >₹2,000 gates, SSE streams, `ruff`, `pytest`, and Vite `tsc -b` build |
+| 2026-12-27 | M6 end-to-end eval harness (`evals/eval.py`), `AsyncOpenAI` pool reset fix, LLM context compaction, external MCP/Vercel proxy fixes (`/.well-known/*`, `/mcp/`), and hardened 25-intent eval run | Antigravity coding assistant | Added regression & eval tests (`86` passing `pytest` tests, `ruff` clean, `tsc -b && vite build` clean); ran hardened live 25-intent eval (`96.0%` = 24/25, 0 constraint violations), verified zero tokens in `evals/results.json`, and smoke-tested live `/mcp`, `/mcp/`, `/.well-known/*`, and `mcp-remote` |

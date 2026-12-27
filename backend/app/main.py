@@ -29,7 +29,7 @@ from app.mcp_server import (
 )
 from app.services.errors import DomainError
 
-RESERVED_SPA_PREFIXES = ("api", "mcp", "health", "docs", "redoc", "openapi.json")
+RESERVED_SPA_PREFIXES = ("api", "mcp", "health", "docs", "redoc", "openapi.json", ".well-known")
 
 
 def create_app() -> FastAPI:
