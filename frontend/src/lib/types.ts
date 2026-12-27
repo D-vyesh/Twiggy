@@ -341,3 +341,47 @@ export interface UserPreferences {
   usual_dishes: UsualDish[];
   last_order_summary: string | null;
 }
+
+/* ------------------ Contextual Suggestions (B4) ------------------ */
+
+export type MealSlot = "breakfast" | "lunch" | "evening_snack" | "dinner" | "late_night";
+export type WeatherCategory = "rainy" | "hot" | "cool" | "pleasant";
+
+export interface WeatherSnapshot {
+  city: string;
+  temperature_c: number;
+  humidity_percent: number | null;
+  weather_code: number;
+  condition: string;
+  weather_category: WeatherCategory;
+  icon: "sun" | "rain" | "cloud" | "partly_cloudy" | "moon";
+  source: "open-meteo" | "fallback";
+}
+
+export interface SuggestedDish {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  price: number;
+  eta_minutes: number;
+  rating: number;
+  reason_tag: string;
+}
+
+export interface ContextualSuggestions {
+  city: string;
+  meal_slot: MealSlot;
+  meal_slot_label: string;
+  local_time_label: string;
+  weather: WeatherSnapshot;
+  headline: string;
+  reason: string;
+  suggested_cuisines: string[];
+  suggested_dishes: SuggestedDish[];
+  suggested_prompts: string[];
+}

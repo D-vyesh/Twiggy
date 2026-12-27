@@ -5,6 +5,7 @@ import type {
   ChatMessageItem,
   ChatSessionSummary,
   ChatTurn,
+  ContextualSuggestions,
   HealthStatus,
   LoginPayload,
   Menu,
@@ -240,6 +241,17 @@ export function streamOrderEvents(
 
 export function fetchPreferences(token: string): Promise<UserPreferences> {
   return apiRequest<UserPreferences>("/api/preferences", { method: "GET" }, token);
+}
+
+export function fetchContextSuggestions(
+  token: string,
+  city?: string
+): Promise<ContextualSuggestions> {
+  return apiRequest<ContextualSuggestions>(
+    `/api/suggestions/context${toQuery({ city })}`,
+    { method: "GET" },
+    token
+  );
 }
 
 export function fetchChatSessions(token: string): Promise<ChatSessionSummary[]> {

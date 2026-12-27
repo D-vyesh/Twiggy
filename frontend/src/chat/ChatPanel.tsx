@@ -31,6 +31,7 @@ import {
   type ChatMessageItem,
   type ChatSessionSummary,
   type ChatTurnResult,
+  type ContextualSuggestions,
   type HealthStatus,
   type Order,
   type OrderPreview,
@@ -88,6 +89,7 @@ function hydrateSavedMessages(items: ChatMessageItem[]): ChatMessageItem[] {
 interface ChatPanelProps {
   health: HealthStatus | null;
   preferences: UserPreferences | null;
+  contextSuggestions?: ContextualSuggestions | null;
   activeOrders?: Order[];
   queuedPrompt: { id: number; text: string } | null;
   onConsumeQueuedPrompt: () => void;
@@ -99,6 +101,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   health,
   preferences,
+  contextSuggestions = null,
   activeOrders = [],
   queuedPrompt,
   onConsumeQueuedPrompt,
@@ -476,6 +479,14 @@ export function ChatPanel({
           {
             badge: "Your Usual",
             text: `Order my usual ${safeUsual.dish_name} from ${safeUsual.restaurant_name}`,
+          },
+        ]
+      : []),
+    ...(contextSuggestions?.suggested_prompts?.[0]
+      ? [
+          {
+            badge: `${Math.round(contextSuggestions.weather.temperature_c)}°C · ${contextSuggestions.meal_slot_label}`,
+            text: contextSuggestions.suggested_prompts[0],
           },
         ]
       : []),

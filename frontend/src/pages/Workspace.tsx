@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { cancelOrderRequest, fetchPreferences, listOrders } from "../lib/api";
+import {
+  cancelOrderRequest,
+  fetchContextSuggestions,
+  fetchPreferences,
+  listOrders,
+} from "../lib/api";
 import { STATUS_LABELS } from "../lib/format";
 import { useHashTab } from "../lib/hooks";
-import type { HealthStatus, Order, OrderStatus, UserPreferences } from "../lib/types";
+import type {
+  ContextualSuggestions,
+  HealthStatus,
+  Order,
+  OrderStatus,
+  UserPreferences,
+} from "../lib/types";
 import { CartPanel } from "../cart/CartPanel";
 import { CheckoutModal } from "../cart/CheckoutModal";
 import { MobileCartBar } from "../cart/MobileCartBar";
@@ -33,6 +44,7 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
   const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
 
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
+  const [contextSuggestions, setContextSuggestions] = useState<ContextualSuggestions | null>(null);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
 
   const prevStatusRef = useRef<Record<string, OrderStatus>>({});
@@ -49,6 +61,21 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
   useEffect(() => {
     void loadPreferences();
   }, [loadPreferences, user]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    fetchContextSuggestions(token)
+      .then((data) => {
+        if (active) setContextSuggestions(data);
+      })
+      .catch(() => {
+        /* optional B4 endpoint */
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, user?.city, user?.diet, user?.allergens]);
 
   const notifyTransition = useCallback(
     (ord: Order) => {
@@ -183,6 +210,7 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
             <ChatPanel
               health={health}
               preferences={preferences}
+              contextSuggestions={contextSuggestions}
               activeOrders={activeOrders}
               queuedPrompt={queuedPrompt}
               onConsumeQueuedPrompt={clearQueuedPrompt}
@@ -191,7 +219,7 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
               onCancelOrder={handleCancelOrder}
             />
           )}
-          {tab === "explore" && <ExplorePanel />}
+          {tab === "explore" && <ExplorePanel onAskGenie={sendPromptToGenie} />}
           {tab === "orders" && (
             <OrdersPanel
               orders={orders}
