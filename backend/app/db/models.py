@@ -220,3 +220,93 @@ class ChatMessage(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tool_calls: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GroupOrder(Base):
+    """Collaborative group order with shareable invite link and merged multi-user guardrails (B3)."""
+
+    __tablename__ = "group_orders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    share_code: Mapped[str] = mapped_column(String(16), unique=True, index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="Group Order")
+    host_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    restaurant_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("restaurants.id", ondelete="RESTRICT"), index=True, nullable=False
+    )
+    # shared_strict = strictest merged diet + union of all allergens; individual = per-member check
+    safety_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="shared_strict")
+    # OPEN -> PLACED | CANCELLED
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
+    placed_order_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    host: Mapped[User] = relationship()
+    restaurant: Mapped[Restaurant] = relationship()
+    placed_order: Mapped[Order | None] = relationship()
+    members: Mapped[list[GroupOrderMember]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+    items: Mapped[list[GroupOrderItem]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+
+
+class GroupOrderMember(Base):
+    """Participant joined to a GroupOrder via host creation or shared invite link (B3)."""
+
+    __tablename__ = "group_order_members"
+    __table_args__ = (
+        UniqueConstraint("group_order_id", "user_id", name="uq_group_order_member"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    group_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    group_order: Mapped[GroupOrder] = relationship(back_populates="members")
+    user: Mapped[User] = relationship()
+
+
+class GroupOrderItem(Base):
+    """Dish added by a specific participant to a GroupOrder (tracks per-person split)."""
+
+    __tablename__ = "group_order_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_order_id", "added_by_user_id", "dish_id", name="uq_group_order_user_dish"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    group_order_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    added_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    dish_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("dishes.id", ondelete="CASCADE"), nullable=False
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    group_order: Mapped[GroupOrder] = relationship(back_populates="items")
+    added_by: Mapped[User] = relationship()
+    dish: Mapped[Dish] = relationship()

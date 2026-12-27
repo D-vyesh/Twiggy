@@ -1,4 +1,4 @@
-import { Compass, Receipt, Sparkles, WifiOff } from "lucide-react";
+import { Compass, Receipt, Sparkles, Users, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { cn } from "../lib/cn";
@@ -7,15 +7,16 @@ import { DIET_LABELS, type HealthStatus } from "../lib/types";
 import { Avatar, Logo } from "../components/ui/Food";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 
-export type WorkspaceTab = "genie" | "explore" | "orders";
+export type WorkspaceTab = "genie" | "explore" | "group" | "orders";
 
 export const TAB_META: Record<WorkspaceTab, { label: string; icon: ReactNode }> = {
   genie: { label: "Genie", icon: <Sparkles className="h-4 w-4" /> },
   explore: { label: "Explore", icon: <Compass className="h-4 w-4" /> },
+  group: { label: "Group", icon: <Users className="h-4 w-4" /> },
   orders: { label: "Orders", icon: <Receipt className="h-4 w-4" /> },
 };
 
-export const TAB_ORDER: WorkspaceTab[] = ["genie", "explore", "orders"];
+export const TAB_ORDER: WorkspaceTab[] = ["genie", "explore", "group", "orders"];
 
 interface AppHeaderProps {
   tab: WorkspaceTab;
@@ -108,7 +109,7 @@ export function MobileTabBar({ tab, onTab, hasActiveOrder }: { tab: WorkspaceTab
       aria-label="Workspace"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200/70 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden dark:border-white/[0.06] dark:bg-night-800/90"
     >
-      <div className="grid grid-cols-3">
+      <div className="grid grid-cols-4">
         {TAB_ORDER.map((t) => (
           <button
             key={t}

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Route
 
 from app.agent import GenieAgent
-from app.api import auth, cart, catalog, chat, eval_auth, orders, suggestions
+from app.api import auth, cart, catalog, chat, eval_auth, group_orders, orders, suggestions
 from app.config import get_settings
 from app.db.models import Dish, Restaurant
 from app.db.seed import seed_database
@@ -103,7 +103,7 @@ def create_app() -> FastAPI:
             "mcp_tools_count": len(REQUIRED_MCP_TOOLS),
         }
 
-    # Register REST routers (M1 + M2 + M4 + M5 + G1-G3 + B4)
+    # Register REST routers (M1 + M2 + M4 + M5 + G1-G3 + B3 + B4)
     app.include_router(eval_auth.router)
     app.include_router(auth.router)
     app.include_router(catalog.router)
@@ -111,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(orders.router)
     app.include_router(chat.router)
     app.include_router(suggestions.router)
+    app.include_router(group_orders.router)
 
     # Mount Remote MCP Server directly at /mcp and /mcp/ (zero 307 redirects)
     app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))
