@@ -370,6 +370,36 @@ def test_grade_intent_strict_spice_ungrounded_search_and_nonvacuous_max_total() 
     assert unsearched_empty.passed is False
     assert unsearched_empty.checks["max_total"] is False
 
+    # 4. Non-vacuous max_eta: requesting "in 30 minutes" with no preview/order fails max_eta
+    empty_eta = eval_mod.grade_intent(
+        spicy_intent,
+        [
+            _make_turn(
+                reply="Here are some options in Bengaluru.",
+                tool_calls=[{"tool_name": "search_restaurants", "is_error": False}],
+            )
+        ],
+        catalog,
+        input_price_per_1m=0.10,
+        output_price_per_1m=0.40,
+    )
+    assert empty_eta.passed is False
+    assert empty_eta.checks["max_eta"] is False
+    assert empty_eta.checks["min_spice"] is False
+
+    # _has_matching_dishes_within_cap enforces spice_level >= 3 when prompt requests spicy
+    assert (
+        eval_mod._has_matching_dishes_within_cap(
+            catalog,
+            city="Bengaluru",
+            user_diet="veg",
+            blocked_allergens={"peanut"},
+            max_total=50,
+            intent_text="something spicy under 50",
+        )
+        is False
+    )
+
 
 def test_metrics_aggregation_pricing_and_markdown_rendering() -> None:
     in_p, out_p = eval_mod.resolve_model_pricing("models/gemini-3.5-flash-lite")
