@@ -16,7 +16,7 @@ import type { ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { streamOrderEvents } from "../lib/api";
 import { cn } from "../lib/cn";
-import { formatINR, formatRelativeTime, STATUS_LABELS } from "../lib/format";
+import { formatClock, formatINR, formatRelativeTime, STATUS_LABELS } from "../lib/format";
 import { CANCELLABLE_STAGES, ORDER_STAGES, type Order, type OrderStatus } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -52,9 +52,18 @@ export function OrderTimelineCard({
   const [sseConnected, setSseConnected] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [statusFeed, setStatusFeed] = useState<Array<{ status: OrderStatus; at: string }>>(() => [
+    { status: propOrder.status, at: propOrder.placed_at },
+  ]);
 
   useEffect(() => {
     setOrder(propOrder);
+    setStatusFeed((prev) => {
+      if (prev.some((entry) => entry.status === propOrder.status)) {
+        return prev;
+      }
+      return [...prev, { status: propOrder.status, at: new Date().toISOString() }];
+    });
   }, [propOrder]);
 
   const isCancelled = order.status === "CANCELLED";
@@ -83,6 +92,12 @@ export function OrderTimelineCard({
         ) {
           const updated = data as Order;
           setOrder(updated);
+          setStatusFeed((prev) => {
+            if (prev.some((entry) => entry.status === updated.status)) {
+              return prev;
+            }
+            return [...prev, { status: updated.status, at: new Date().toISOString() }];
+          });
           onLiveUpdate?.(updated);
           if (eventName === "order_terminal") {
             setSseConnected(false);
@@ -186,7 +201,78 @@ export function OrderTimelineCard({
               )}
             />
           </div>
-          {!compact && (
+          {compact ? (
+            <div className="mt-3 space-y-2.5">
+              <ol className="grid grid-cols-5 gap-1">
+                {ORDER_STAGES.map((stage, idx) => {
+                  const done = currentIdx > idx || isDelivered;
+                  const current = currentIdx === idx && !isDelivered;
+                  return (
+                    <li key={stage} className="flex flex-col items-center text-center">
+                      <span
+                        className={cn(
+                          "flex h-6 w-6 items-center justify-center rounded-full border text-[10px] transition-all",
+                          done
+                            ? "border-emerald-500 bg-emerald-500 text-white"
+                            : current
+                              ? "border-brand-500 bg-brand-50 text-brand-600 ring-2 ring-brand-500/20 dark:bg-brand-500/20 dark:text-brand-300"
+                              : "border-stone-200 bg-stone-50 text-stone-400 dark:border-white/10 dark:bg-white/[0.03] dark:text-stone-500"
+                        )}
+                      >
+                        {done ? (
+                          <Check className="h-3 w-3" strokeWidth={3} />
+                        ) : current ? (
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />
+                        ) : (
+                          idx + 1
+                        )}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-1 text-[9.5px] font-semibold leading-tight",
+                          current
+                            ? "text-brand-600 dark:text-brand-300"
+                            : done
+                              ? "text-stone-700 dark:text-stone-200"
+                              : "text-stone-400 dark:text-stone-500"
+                        )}
+                      >
+                        {STATUS_LABELS[stage]}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {statusFeed.length > 0 && (
+                <div className="rounded-xl bg-stone-50/90 px-3 py-2 text-[11px] dark:bg-white/[0.04]">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    <span>Live order feed</span>
+                    <span>{sseConnected ? "SSE connected" : isDelivered ? "Complete" : "Synced"}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    {statusFeed.map((entry, idx) => (
+                      <span
+                        key={`${entry.status}-${idx}`}
+                        className="inline-flex items-center gap-1 font-medium text-stone-700 dark:text-stone-200"
+                      >
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            entry.status === "DELIVERED" ? "bg-emerald-500" : "bg-brand-500"
+                          )}
+                        />
+                        <span>{STATUS_LABELS[entry.status] ?? entry.status}</span>
+                        <span className="font-mono text-[10px] text-stone-400">
+                          {formatClock(entry.at)}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
             <ol className="mt-4 grid grid-cols-5 gap-1">
               {ORDER_STAGES.map((stage, idx) => {
                 const done = currentIdx > idx || isDelivered;

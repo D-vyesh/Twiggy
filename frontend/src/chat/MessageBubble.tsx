@@ -166,6 +166,17 @@ export function MessageBubble({
       <div className="min-w-0 max-w-[88%] flex-1 space-y-2.5 sm:max-w-[84%]">
         {message.tool_calls && message.tool_calls.length > 0 && (
           <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-1 text-[10.5px] font-semibold text-stone-400">
+              <span>
+                MCP Tool Trace · {message.tool_calls.length}{" "}
+                {message.tool_calls.length === 1 ? "call" : "calls"}
+              </span>
+              <span className="font-mono tabular-nums">
+                {message.tool_calls.some((t) => t.running)
+                  ? "streaming…"
+                  : `${message.tool_calls.reduce((sum, t) => sum + (t.duration_ms || 0), 0)}ms total`}
+              </span>
+            </div>
             {message.tool_calls.map((tc) => (
               <ToolCallCard key={tc.call_id} trace={tc} />
             ))}
@@ -184,7 +195,15 @@ export function MessageBubble({
             )}
           >
             {message.content ? (
-              <FormattedMessage content={message.content} />
+              <div>
+                <FormattedMessage content={message.content} />
+                {message.streaming && (
+                  <span
+                    aria-label="Streaming response"
+                    className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-brand-500 align-middle"
+                  />
+                )}
+              </div>
             ) : (
               <div className="flex items-center gap-2 text-xs font-medium text-stone-500 dark:text-stone-400">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />
