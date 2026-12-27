@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="20" viewBox="0 0 196 20" role="img" aria-label="MCP: /mcp Streamable HTTP">
+  <title>MCP: /mcp Streamable HTTP</title>
+  <defs>
+    <linearGradient id="bg-l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#444D56"/>
+      <stop offset="100%" stop-color="#24292E"/>
+    </linearGradient>
+    <linearGradient id="bg-r" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#E11D48"/>
+    </linearGradient>
+    <clipPath id="r">
+      <rect width="196" height="20" rx="3"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="40" height="20" fill="url(#bg-l)"/>
+    <rect x="40" width="156" height="20" fill="url(#bg-r)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="'DejaVu Sans',Verdana,Geneva,sans-serif" font-size="11">
+    <text x="20" y="15" fill="#010101" fill-opacity="0.3" aria-hidden="true">MCP</text>
+    <text x="20" y="14">MCP</text>
+    <text x="118" y="15" fill="#010101" fill-opacity="0.3" aria-hidden="true">/mcp · Streamable HTTP</text>
+    <text x="118" y="14">/mcp · Streamable HTTP</text>
+  </g>
+</svg>
