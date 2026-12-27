@@ -6,6 +6,7 @@
 
 [![Live App](https://img.shields.io/badge/Live_App-twiggy.divyesh.site-F97316?style=for-the-badge&logo=vercel&logoColor=white)](https://twiggy.divyesh.site)
 [![Release](https://img.shields.io/badge/Release-v1.0.1-6366F1?style=for-the-badge)](./RELEASE.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge)](./LICENSE)
 [![Remote MCP](https://img.shields.io/badge/MCP_Server-%2Fmcp_Streamable_HTTP-E11D48?style=for-the-badge)](https://twiggy.divyesh.site/mcp)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![React 19 + TS](https://img.shields.io/badge/React_19-TypeScript_5.7-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
@@ -89,6 +90,7 @@ twiggy/
 ├── docker-compose.yml      # Optional local PostgreSQL 16 service
 ├── .env.example            # Documented environment variable template (no secrets)
 ├── ARCHITECTURE.md         # System diagrams, ERD, trust boundaries, streaming & engineering trade-offs
+├── LICENSE                 # MIT License
 ├── RELEASE.md              # Versioned release notes (v1.0.1) & quality gate verification matrix
 └── README.md
 ```
