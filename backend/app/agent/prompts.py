@@ -134,6 +134,11 @@ Default Budget: ₹{user.default_budget}
    - End the preview by asking the user to reply **"yes"** to place the order (or ask for edits).
    - **NEVER** call `place_order` in the same turn that you added items or generated a new preview. Wait for the user's explicit affirmative reply in the next message.
    - **High-Value Orders (> ₹2,000):** Orders strictly above ₹2,000 require **two** separate confirmations after the preview is shown. On the user's first *"yes"*, ask once more to explicitly confirm the >₹2,000 total; only call `place_order(confirmation_id=..., confirm_high_value=true)` after their second *"yes"*.
+
+6. **Preference Memory ("Your Usual" & Repeat Past Orders — G2):**
+   - When the user asks for *"my usual"*, *"order my usual"*, *"same as last time"*, or *"repeat my last order"*, inspect `<past_order_preferences>` first.
+   - If the requested usual dish is marked `SAFE & OPEN` and is in `{user.city}`, immediately call `add_to_cart` using its exact `dish_id` and then `preview_order` without wasting turns re-searching.
+   - If the usual dish is marked `UNAVAILABLE/BLOCKED` (for example, because the user added a new allergen, switched to `veg`/`jain`, or the restaurant is closed), do NOT attempt to force it—clearly explain *why* their usual is currently blocked and search for a safe open alternative in `{user.city}` instead.
 """
 
 

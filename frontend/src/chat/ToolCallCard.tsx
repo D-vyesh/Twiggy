@@ -1,10 +1,47 @@
 import { useState } from "react";
-import { AlertCircle, Check, ChevronDown, Loader2, Wrench } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, Loader2, Wrench } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { ToolCallTrace } from "../lib/types";
 
+const FRIENDLY_TOOL_LABELS: Record<string, string> = {
+  search_restaurants: "Search restaurants",
+  get_menu: "Inspect menu",
+  add_to_cart: "Update cart",
+  view_cart: "View cart",
+  preview_order: "Generate order preview",
+  place_order: "Place confirmed order",
+  track_order: "Track order status",
+  cancel_order: "Cancel order",
+};
+
 export function ToolCallCard({ trace }: { trace: ToolCallTrace }) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const friendlyLabel = FRIENDLY_TOOL_LABELS[trace.tool_name] ?? trace.tool_name;
+
+  const handleCopyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        JSON.stringify(
+          {
+            tool_name: trace.tool_name,
+            arguments: trace.arguments,
+            is_error: trace.is_error,
+            error_code: trace.error_code ?? null,
+            duration_ms: trace.duration_ms,
+            result: trace.result ?? null,
+          },
+          null,
+          2,
+        ),
+      );
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked in insecure context */
+    }
+  };
 
   return (
     <div
@@ -43,7 +80,10 @@ export function ToolCallCard({ trace }: { trace: ToolCallTrace }) {
             )}
           </span>
           <Wrench className="h-3 w-3 shrink-0 text-stone-400" />
-          <code className="font-mono text-[11.5px] font-semibold text-stone-800 dark:text-stone-100">
+          <span className="shrink-0 font-semibold text-stone-900 dark:text-white">
+            {friendlyLabel}
+          </span>
+          <code className="hidden rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-stone-600 md:inline dark:bg-white/[0.08] dark:text-stone-300">
             {trace.tool_name}
           </code>
           {trace.summary && (
@@ -69,9 +109,26 @@ export function ToolCallCard({ trace }: { trace: ToolCallTrace }) {
 
       {open && (
         <div className="space-y-2 border-t border-stone-200/70 bg-stone-50/80 px-3 py-2.5 font-mono text-[11px] dark:border-white/10 dark:bg-black/25">
-          {trace.summary && (
-            <p className="font-sans text-xs font-medium text-stone-700 dark:text-stone-300">{trace.summary}</p>
-          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <code className="text-[10.5px] font-bold text-brand-700 dark:text-brand-300">
+                /mcp · {trace.tool_name}
+              </code>
+              {trace.summary && (
+                <p className="mt-0.5 font-sans text-xs font-medium text-stone-700 dark:text-stone-300">
+                  {trace.summary}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyJson()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 font-sans text-[10.5px] font-semibold text-stone-600 transition hover:border-brand-300 hover:text-stone-900 dark:border-white/10 dark:bg-white/5 dark:text-stone-300 dark:hover:text-white"
+            >
+              {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+              {copied ? "Copied" : "Copy JSON"}
+            </button>
+          </div>
           <div>
             <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">Arguments</div>
             <pre className="overflow-x-auto rounded-xl bg-white p-2 text-stone-700 ring-1 ring-stone-200/70 dark:bg-night-800 dark:text-stone-200 dark:ring-white/10">
