@@ -36,6 +36,9 @@ from app.services.google_oauth_service import (
     GOOGLE_JWKS_URL,
     GOOGLE_TOKEN_URL,
     OAUTH_NONCE_COOKIE_NAME,
+    infer_request_origin,
+    is_https_request,
+    resolve_oauth_origin,
     set_google_oauth_transport,
 )
 from app.services.profile_extractor_service import set_profile_extractor_llm
@@ -712,6 +715,96 @@ async def test_google_oauth2_full_pkce_jwks_and_account_linking(
         )
         assert exp_ex.status_code == 401
         assert exp_ex.json()["code"] == "EXPIRED_OAUTH_CODE"
+    finally:
+        set_google_oauth_transport(None)
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_proxy_origin_inference_and_redirect_uri_mismatch_error(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_client_id", "32317542439-test.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "test-secret")
+    monkeypatch.setattr(settings, "google_redirect_uri", "")
+    monkeypatch.setattr(settings, "public_app_url", "http://localhost:5173")
+    monkeypatch.setattr(
+        settings,
+        "allowed_oauth_origins",
+        "http://localhost:5173,http://localhost:8000,https://twiggy.divyesh.site,https://ttwiggy.divyesh.site",
+    )
+
+    # 1. Helper checks: multi-hop X-Forwarded-Proto & header precedence
+    assert is_https_request({"x-forwarded-proto": "https, http"}, request_scheme="http") is True
+    assert is_https_request({"x-forwarded-proto": "http"}, request_scheme="https") is False
+    assert (
+        infer_request_origin(
+            {"x-forwarded-host": "twiggy.divyesh.site", "x-forwarded-proto": "https, http"},
+            default_scheme="http",
+        )
+        == "https://twiggy.divyesh.site"
+    )
+    assert (
+        infer_request_origin({"referer": "http://localhost:8000/login?foo=bar"})
+        == "http://localhost:8000"
+    )
+    assert resolve_oauth_origin("HTTP://LOCALHOST:8000/") == "http://localhost:8000"
+    assert resolve_oauth_origin("https://evil.example.com") == "http://localhost:5173"
+
+    # 2. /api/auth/google/start without ?origin= uses X-Forwarded-Host + X-Forwarded-Proto
+    proxied_start = await client.get(
+        "/api/auth/google/start",
+        headers={
+            "x-forwarded-host": "twiggy.divyesh.site",
+            "x-forwarded-proto": "https, http",
+        },
+        follow_redirects=False,
+    )
+    assert proxied_start.status_code == 302
+    proxied_qs = parse_qs(urlparse(proxied_start.headers["location"]).query)
+    assert proxied_qs["redirect_uri"] == ["https://twiggy.divyesh.site/api/auth/google/callback"]
+    set_cookie_header = proxied_start.headers.get("set-cookie", "").lower()
+    assert "secure" in set_cookie_header
+    assert "httponly" in set_cookie_header
+
+    # 3. Direct FastAPI origin (:8000) resolves to :8000 callback without falling back to :5173
+    local_8000_start = await client.get(
+        "/api/auth/google/start",
+        params={"origin": "http://localhost:8000"},
+        follow_redirects=False,
+    )
+    assert local_8000_start.status_code == 302
+    local_8000_qs = parse_qs(urlparse(local_8000_start.headers["location"]).query)
+    assert local_8000_qs["redirect_uri"] == ["http://localhost:8000/api/auth/google/callback"]
+    state_val = local_8000_qs["state"][0]
+    nonce_cookie = local_8000_start.cookies.get(OAUTH_NONCE_COOKIE_NAME)
+    assert nonce_cookie
+
+    # 4. Token exchange 400 with error=redirect_uri_mismatch surfaces specific error slug
+    def mock_mismatch_handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == GOOGLE_TOKEN_URL:
+            return httpx.Response(
+                400,
+                json={
+                    "error": "redirect_uri_mismatch",
+                    "error_description": "Bad Request",
+                },
+            )
+        return httpx.Response(404)
+
+    set_google_oauth_transport(httpx.MockTransport(mock_mismatch_handler))
+    try:
+        client.cookies.set(OAUTH_NONCE_COOKIE_NAME, nonce_cookie)
+        mismatch_cb = await client.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": state_val},
+            follow_redirects=False,
+        )
+        assert mismatch_cb.status_code == 302
+        assert (
+            mismatch_cb.headers["location"]
+            == "http://localhost:8000/?auth_error=google_redirect_uri_mismatch"
+        )
     finally:
         set_google_oauth_transport(None)
 

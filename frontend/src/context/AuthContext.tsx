@@ -36,7 +36,14 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   oauth_state_invalid: "Google sign-in session check failed. Please try signing in again.",
   oauth_state_expired: "Google sign-in timed out. Please click Continue with Google again.",
   google_email_unverified: "Your Google account email must be verified to sign in.",
+  google_email_missing: "Your Google account did not return an email address.",
   google_not_configured: "Google Sign-In is not configured on this server yet.",
+  google_redirect_uri_mismatch:
+    "Google OAuth redirect URI mismatch. Verify the Authorized redirect URIs in Google Cloud Console match this app URL.",
+  google_token_exchange_failed:
+    "Google sign-in could not exchange the authorization code. Check your Google Client Secret and redirect URI configuration.",
+  google_token_invalid: "Google returned an invalid identity token. Please try signing in again.",
+  google_network_error: "Could not reach Google authentication servers. Please retry in a moment.",
 };
 
 interface InitialOAuthParams {

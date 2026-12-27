@@ -8,9 +8,10 @@ import hmac
 import logging
 import secrets
 import time
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
@@ -57,15 +58,91 @@ def _build_pkce_challenge(code_verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
 
 
+def _normalize_origin(raw: str | None) -> str:
+    if not raw:
+        return ""
+    cleaned = raw.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+    return cleaned
+
+
+def _normalize_host(raw: str | None) -> str:
+    if not raw:
+        return ""
+    first = raw.split(",", 1)[0].strip()
+    if not first or any(ch in first for ch in ("/", "\\", " ", "\r", "\n", "@")):
+        return ""
+    return first.lower()
+
+
+def _mask_client_id(client_id: str) -> str:
+    cleaned = client_id.strip()
+    if len(cleaned) <= 18:
+        return cleaned
+    return f"{cleaned[:14]}...{cleaned[-10:]}"
+
+
+def is_https_request(headers: Mapping[str, str], *, request_scheme: str = "http") -> bool:
+    """Return True when the external client request uses HTTPS (reverse-proxy aware)."""
+    fwd_proto = (headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    if fwd_proto in {"http", "https"}:
+        return fwd_proto == "https"
+    return request_scheme.strip().lower() == "https"
+
+
+def infer_request_origin(
+    headers: Mapping[str, str],
+    *,
+    default_scheme: str = "http",
+) -> str | None:
+    """Infer the browser origin from request headers when `?origin=` is omitted.
+
+    Top-level GET navigations do not send an `Origin` header, so we fall back cleanly
+    to `Referer`, `X-Forwarded-Host` (set by Vite proxy & Vercel rewrites), or `Host`.
+    The returned value is still strictly allowlisted by `resolve_oauth_origin()`.
+    """
+    for header_name in ("origin", "referer"):
+        raw = (headers.get(header_name) or "").strip()
+        if not raw:
+            continue
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+            return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+    fwd_host = _normalize_host(headers.get("x-forwarded-host"))
+    host = fwd_host or _normalize_host(headers.get("host"))
+    if not host:
+        return None
+    scheme = "https" if is_https_request(headers, request_scheme=default_scheme) else "http"
+    return f"{scheme}://{host}"
+
+
 def resolve_oauth_origin(requested_origin: str | None) -> str:
     """Validate and resolve the frontend origin for OAuth callbacks & post-login redirect."""
     settings = get_settings()
-    allowed = settings.allowed_oauth_origin_list
+    allowed = [
+        _normalize_origin(origin)
+        for origin in settings.allowed_oauth_origin_list
+        if origin.strip()
+    ]
+    fallback = _normalize_origin(settings.public_app_url) or "http://localhost:5173"
     if requested_origin:
-        cleaned = requested_origin.strip().rstrip("/")
+        cleaned = _normalize_origin(requested_origin)
         if cleaned in allowed:
             return cleaned
-    return settings.public_app_url.strip().rstrip("/") or "http://localhost:5173"
+        if cleaned:
+            logger.warning(
+                "Google OAuth requested_origin=%r is not in ALLOWED_OAUTH_ORIGINS %s; "
+                "falling back to %r",
+                cleaned,
+                allowed,
+                fallback,
+            )
+    return fallback
 
 
 def resolve_google_redirect_uri(origin: str) -> str:
@@ -171,6 +248,12 @@ async def start_google_oauth(
 
     origin = resolve_oauth_origin(requested_origin)
     redirect_uri = resolve_google_redirect_uri(origin)
+    logger.info(
+        "Starting Google OAuth flow: origin=%s redirect_uri=%s client_id=%s",
+        origin,
+        redirect_uri,
+        _mask_client_id(settings.google_client_id),
+    )
 
     raw_state = secrets.token_urlsafe(32)
     browser_nonce = secrets.token_urlsafe(24)
@@ -270,7 +353,24 @@ async def handle_google_callback(
         return origin, None, "google_network_error"
 
     if token_resp.status_code >= 400:
-        logger.warning("Google token exchange rejected with status %s", token_resp.status_code)
+        err_type = ""
+        err_desc = ""
+        try:
+            err_body = token_resp.json()
+            if isinstance(err_body, dict):
+                err_type = str(err_body.get("error") or "").strip()
+                err_desc = str(err_body.get("error_description") or "").strip()
+        except ValueError:
+            pass
+        logger.warning(
+            "Google token exchange rejected (status=%s error=%r description=%r redirect_uri=%s)",
+            token_resp.status_code,
+            err_type or None,
+            err_desc or None,
+            redirect_uri,
+        )
+        if err_type == "redirect_uri_mismatch":
+            return origin, None, "google_redirect_uri_mismatch"
         return origin, None, "google_token_exchange_failed"
 
     token_payload = token_resp.json()

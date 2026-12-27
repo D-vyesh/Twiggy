@@ -47,6 +47,8 @@ from app.services.google_oauth_service import (
     OAUTH_STATE_TTL_MINUTES,
     exchange_google_code,
     handle_google_callback,
+    infer_request_origin,
+    is_https_request,
     start_google_oauth,
 )
 from app.services.profile_extractor_service import extract_profile_from_text
@@ -111,16 +113,16 @@ async def google_oauth_start(
     origin: Annotated[str | None, Query()] = None,
 ) -> RedirectResponse:
     """Initiate Google OAuth 2.0 Authorization Code + PKCE flow."""
-    header_origin = request.headers.get("origin")
+    inferred_origin = origin or infer_request_origin(
+        request.headers,
+        default_scheme=request.url.scheme,
+    )
     auth_url, browser_nonce = await start_google_oauth(
         db,
-        requested_origin=origin or header_origin,
+        requested_origin=inferred_origin,
     )
     redirect = RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
-    is_https = auth_url.startswith("https://") and (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
+    is_https = is_https_request(request.headers, request_scheme=request.url.scheme)
     redirect.set_cookie(
         key=OAUTH_NONCE_COOKIE_NAME,
         value=browser_nonce,
@@ -135,6 +137,7 @@ async def google_oauth_start(
 
 @router.get("/api/auth/google/callback")
 async def google_oauth_callback(
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     code: Annotated[str | None, Query()] = None,
     state: Annotated[str | None, Query()] = None,
@@ -158,7 +161,14 @@ async def google_oauth_callback(
         url=f"{redirect_origin.rstrip('/')}/?{qs}",
         status_code=status.HTTP_302_FOUND,
     )
-    redirect.delete_cookie(key=OAUTH_NONCE_COOKIE_NAME, path="/api/auth/google")
+    is_https = is_https_request(request.headers, request_scheme=request.url.scheme)
+    redirect.delete_cookie(
+        key=OAUTH_NONCE_COOKIE_NAME,
+        path="/api/auth/google",
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
     return redirect
 
 
