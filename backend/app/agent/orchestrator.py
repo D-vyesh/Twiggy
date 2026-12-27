@@ -47,7 +47,11 @@ _AFFIRMATIVE_RE = re.compile(
     r"\b("
     r"yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|confirming|"
     r"place\s+it|place\s+order|place\s+the\s+order|place\s+my\s+order|"
-    r"order\s+it|go\s+ahead|proceed|do\s+it|haan|ji|approve|approved|final\s+confirm"
+    r"order\s+it|go\s+ahead|proceed|do\s+it|approve|approved|final\s+confirm|"
+    r"haan|han|haanji|haan\s+ji|hanji|ji|bilkul|theek\s+hai|thik\s+hai|pakka|"
+    r"kar\s+do|kardo|order\s+kar\s+do|order\s+kardo|order\s+karo|"
+    r"bhej\s+do|bhejdo|mangwa\s+lo|mangwalo|manga\s+lo|mangalo|"
+    r"manga\s+do|mangado|confirm\s+karo|confirm\s+kar\s+do|chalo\s+order\s+karo"
     r")\b",
     re.IGNORECASE,
 )
@@ -55,7 +59,11 @@ _AFFIRMATIVE_RE = re.compile(
 _NEGATION_OR_EDIT_RE = re.compile(
     r"\b("
     r"no|nope|nah|don't|do\s+not|cancel|stop|wait|hold\s+on|not\s+yet|"
-    r"instead|swap|replace|change|remove|delete|make\s+it|add\s+more|less\s+spicy|more\s+spicy"
+    r"instead|swap|replace|change|remove|delete|make\s+it|add\s+more|less\s+spicy|more\s+spicy|"
+    r"nahi|nahin|naa|mat|ruko|ruk\s+jao|rukjao|rehne\s+do|rehnedo|chhodo|chodo|"
+    r"badal|badlo|hata|hatao|nikal|nikalo|do\s+plate|do\s+kar|teen\s+kar|"
+    r"ek\s+aur|aur\s+add|kam\s+teekha|zyada\s+teekha|jada\s+teekha|"
+    r"bina|iske\s+badle|dusra|doosra|extra"
     r")\b",
     re.IGNORECASE,
 )
