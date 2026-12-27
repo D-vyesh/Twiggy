@@ -809,6 +809,148 @@ async def test_google_oauth_proxy_origin_inference_and_redirect_uri_mismatch_err
         set_google_oauth_transport(None)
 
 
+@pytest.mark.asyncio
+async def test_otp_signup_then_google_login_links_as_both_verified(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An account verified via Email OTP that later signs in with Google must link
+    cleanly as auth_provider='both' + email_verified=True while preserving profile & onboarding."""
+    settings = get_settings()
+    client_id = "otp-link-client.apps.googleusercontent.com"
+    client_secret = "otp-link-secret"
+    monkeypatch.setattr(settings, "google_client_id", client_id)
+    monkeypatch.setattr(settings, "google_client_secret", client_secret)
+    monkeypatch.setattr(settings, "google_redirect_uri", "")
+    monkeypatch.setattr(settings, "public_app_url", "http://localhost:5173")
+
+    recorder = _RecordingEmailSender()
+    set_email_sender(recorder)
+
+    private_key, jwks_doc = _generate_rsa_jwk_pair(kid="test-otp-link-kid")
+    now = int(time.time())
+    id_token = jwt.encode(
+        {
+            "iss": "https://accounts.google.com",
+            "aud": client_id,
+            "sub": "google-sub-otp-linked-user",
+            "email": "linked.foodie@gmail.com",
+            "email_verified": True,
+            "name": "Linked Foodie",
+            "picture": "https://img.test/linked.png",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "test-otp-link-kid"},
+    )
+
+    def mock_google_handler(request: httpx.Request) -> httpx.Response:
+        url_str = str(request.url)
+        if url_str == GOOGLE_JWKS_URL:
+            return httpx.Response(200, json=jwks_doc)
+        if url_str == GOOGLE_TOKEN_URL:
+            return httpx.Response(
+                200,
+                json={"access_token": "mock-google-access", "id_token": id_token},
+            )
+        return httpx.Response(404)
+
+    set_google_oauth_transport(httpx.MockTransport(mock_google_handler))
+
+    try:
+        # 1. Sign up & verify via Email OTP
+        req_resp = await client.post(
+            "/api/auth/signup/request-otp",
+            json={
+                "email": "linked.foodie@gmail.com",
+                "password": "StrongPassword123!",
+                "name": "Linked Foodie",
+            },
+        )
+        assert req_resp.status_code == 200
+        otp_code = recorder.sent[-1]["otp_code"]
+
+        ver_resp = await client.post(
+            "/api/auth/signup/verify-otp",
+            json={"email": "linked.foodie@gmail.com", "otp_code": otp_code},
+        )
+        assert ver_resp.status_code == 201
+        otp_auth = ver_resp.json()
+        original_user_id = otp_auth["user"]["id"]
+        assert otp_auth["user"]["email_verified"] is True
+        assert otp_auth["user"]["auth_provider"] == "email"
+
+        # 2. Complete onboarding with custom profile preferences
+        onb_resp = await client.post(
+            "/api/profile/onboarding",
+            headers=_auth_headers(otp_auth["token"]),
+            json={
+                "city": "Bengaluru",
+                "diet": "eggetarian",
+                "default_budget": 650,
+                "health_conditions": ["high_protein"],
+                "onboarding_mode": "ai",
+            },
+        )
+        assert onb_resp.status_code == 200
+        assert onb_resp.json()["onboarding_completed"] is True
+
+        # 3. Sign in with Google OAuth using the SAME email -> links cleanly as "both"
+        async def _complete_google_login() -> dict[str, Any]:
+            st_resp = await client.get(
+                "/api/auth/google/start",
+                params={"origin": "http://localhost:5173"},
+                follow_redirects=False,
+            )
+            assert st_resp.status_code == 302
+            st_val = parse_qs(urlparse(st_resp.headers["location"]).query)["state"][0]
+            nc = st_resp.cookies.get(OAUTH_NONCE_COOKIE_NAME)
+            assert nc
+            client.cookies.set(OAUTH_NONCE_COOKIE_NAME, nc)
+            cb_resp = await client.get(
+                "/api/auth/google/callback",
+                params={"code": "google-auth-code", "state": st_val},
+                follow_redirects=False,
+            )
+            assert cb_resp.status_code == 302
+            ex_code = parse_qs(urlparse(cb_resp.headers["location"]).query)["oauth_code"][0]
+            ex_resp = await client.post("/api/auth/google/exchange", json={"code": ex_code})
+            assert ex_resp.status_code == 200
+            return ex_resp.json()
+
+        first_google = await _complete_google_login()
+        u1 = first_google["user"]
+        assert u1["id"] == original_user_id
+        assert u1["email"] == "linked.foodie@gmail.com"
+        assert u1["email_verified"] is True
+        assert u1["auth_provider"] == "both"
+        assert u1["onboarding_completed"] is True
+        assert u1["diet"] == "eggetarian"
+        assert u1["default_budget"] == 650
+        assert u1["health_conditions"] == ["high_protein"]
+        assert u1["avatar_url"] == "https://img.test/linked.png"
+
+        # 4. Subsequent Google login (matched via google_sub) retains "both" + email_verified
+        second_google = await _complete_google_login()
+        u2 = second_google["user"]
+        assert u2["id"] == original_user_id
+        assert u2["email_verified"] is True
+        assert u2["auth_provider"] == "both"
+
+        # 5. Password login continues to work and reports "both"
+        pw_login = await client.post(
+            "/api/auth/login",
+            json={"email": "linked.foodie@gmail.com", "password": "StrongPassword123!"},
+        )
+        assert pw_login.status_code == 200
+        assert pw_login.json()["user"]["auth_provider"] == "both"
+        assert pw_login.json()["user"]["email_verified"] is True
+    finally:
+        set_google_oauth_transport(None)
+        set_email_sender(None)
+
+
 # ---------------------------------------------------------------------------
 # 4. Dual-Pipeline Onboarding (Gemini AI Box + Manual Form) & Custom Guardrails
 # ---------------------------------------------------------------------------

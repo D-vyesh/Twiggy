@@ -229,7 +229,13 @@ export function OnboardingModal() {
         {/* Welcome banner */}
         <div className="text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Account verified — 1 quick step left
+            <CheckCircle2 className="h-3.5 w-3.5" />{" "}
+            {user.auth_provider === "both"
+              ? "Google + Email verified"
+              : user.auth_provider === "google"
+                ? "Google verified"
+                : "Email verified"}{" "}
+            — 1 quick step left
           </span>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-stone-900 sm:text-4xl dark:text-white">
             Personalize your food &amp; safety profile

@@ -51,7 +51,15 @@ interface InitialOAuthParams {
   authError: string | null;
 }
 
-function consumeInitialOAuthParams(): InitialOAuthParams {
+// Module-level capture & in-flight exchange deduplication so React 19 StrictMode's
+// double-mount (mount -> cleanup -> remount) never drops or replays a single-use oauth_code.
+let cachedInitialOAuth: InitialOAuthParams | null = null;
+const inFlightOAuthExchanges = new Map<string, Promise<AuthResponse>>();
+
+function getInitialOAuthParams(): InitialOAuthParams {
+  if (cachedInitialOAuth !== null) {
+    return cachedInitialOAuth;
+  }
   try {
     const params = new URLSearchParams(window.location.search);
     const oauthCode = params.get("oauth_code")?.trim() || null;
@@ -63,10 +71,19 @@ function consumeInitialOAuthParams(): InitialOAuthParams {
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
       window.history.replaceState(null, "", nextUrl);
     }
-    return { oauthCode, authError };
+    cachedInitialOAuth = { oauthCode, authError };
   } catch {
-    return { oauthCode: null, authError: null };
+    cachedInitialOAuth = { oauthCode: null, authError: null };
   }
+  return cachedInitialOAuth;
+}
+
+function exchangeGoogleCodeOnce(code: string): Promise<AuthResponse> {
+  const existing = inFlightOAuthExchanges.get(code);
+  if (existing) return existing;
+  const promise = exchangeGoogleCode(code);
+  inFlightOAuthExchanges.set(code, promise);
+  return promise;
 }
 
 interface AuthContextValue {
@@ -75,7 +92,9 @@ interface AuthContextValue {
   loading: boolean;
   authProviders: AuthProviders | null;
   oauthError: string | null;
+  oauthWelcomeName: string | null;
   clearOauthError: () => void;
+  clearOauthWelcome: () => void;
   setSession: (auth: AuthResponse) => void;
   login: (payload: LoginPayload) => Promise<UserProfile>;
   signup: (payload: SignupPayload) => Promise<UserProfile>;
@@ -87,24 +106,26 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const initialOAuthRef = useRef<InitialOAuthParams | null>(null);
-  if (initialOAuthRef.current === null) {
-    initialOAuthRef.current = consumeInitialOAuthParams();
-  }
+  const initialOAuth = getInitialOAuthParams();
+  const hydratedTokenRef = useRef<string | null>(null);
 
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem(TOKEN_STORAGE_KEY)
   );
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [oauthExchanging, setOauthExchanging] = useState<boolean>(() =>
+    Boolean(initialOAuth.oauthCode)
+  );
   const [loading, setLoading] = useState<boolean>(() =>
-    Boolean(localStorage.getItem(TOKEN_STORAGE_KEY) || initialOAuthRef.current?.oauthCode)
+    Boolean(localStorage.getItem(TOKEN_STORAGE_KEY) || initialOAuth.oauthCode)
   );
   const [authProviders, setAuthProviders] = useState<AuthProviders | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => {
-    const code = initialOAuthRef.current?.authError;
+    const code = initialOAuth.authError;
     if (!code) return null;
     return OAUTH_ERROR_MESSAGES[code] ?? "Could not complete Google sign-in. Please try again.";
   });
+  const [oauthWelcomeName, setOauthWelcomeName] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -120,30 +141,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Exchange one-time Google OAuth code on mount if present
+  // Exchange one-time Google OAuth code on mount (StrictMode-safe via exchangeGoogleCodeOnce)
   useEffect(() => {
-    const code = initialOAuthRef.current?.oauthCode;
+    const code = getInitialOAuthParams().oauthCode;
     if (!code) return;
-    initialOAuthRef.current = { oauthCode: null, authError: null };
 
     let active = true;
+    setOauthExchanging(true);
     setLoading(true);
-    exchangeGoogleCode(code)
+
+    exchangeGoogleCodeOnce(code)
       .then((res) => {
         if (!active) return;
+        cachedInitialOAuth = { oauthCode: null, authError: null };
+        inFlightOAuthExchanges.delete(code);
+        hydratedTokenRef.current = res.token;
         localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-        setToken(res.token);
         setUser(res.user);
+        setToken(res.token);
         setOauthError(null);
+        setOauthWelcomeName(res.user.name);
+        setOauthExchanging(false);
+        setLoading(false);
       })
       .catch((err: unknown) => {
         if (!active) return;
+        cachedInitialOAuth = { oauthCode: null, authError: null };
+        inFlightOAuthExchanges.delete(code);
         setOauthError(
           err instanceof Error ? err.message : "Could not complete Google sign-in."
         );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        setOauthExchanging(false);
+        setLoading(false);
       });
 
     return () => {
@@ -152,12 +181,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Wait for any in-flight Google OAuth code exchange before touching token/loading state
+    if (oauthExchanging) return;
+
     let active = true;
     if (!token) {
-      if (!initialOAuthRef.current?.oauthCode) {
-        setUser(null);
-        setLoading(false);
-      }
+      hydratedTokenRef.current = null;
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
+    // Skip redundant /api/auth/me spinner flash right after login/signup/OAuth exchange
+    if (hydratedTokenRef.current === token) {
+      setLoading(false);
       return;
     }
 
@@ -165,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetchMe(token)
       .then((profile) => {
         if (active) {
+          hydratedTokenRef.current = token;
           setUser(profile);
         }
       })
@@ -172,6 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (active) {
           if (err instanceof ApiClientError && err.status === 401) {
             localStorage.removeItem(TOKEN_STORAGE_KEY);
+            hydratedTokenRef.current = null;
             setToken(null);
           }
           setUser(null);
@@ -184,28 +223,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, oauthExchanging]);
 
   const setSession = useCallback((res: AuthResponse) => {
+    hydratedTokenRef.current = res.token;
     localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-    setToken(res.token);
     setUser(res.user);
+    setToken(res.token);
     setOauthError(null);
   }, []);
 
   const login = useCallback(async (payload: LoginPayload) => {
     const res = await loginRequest(payload);
+    hydratedTokenRef.current = res.token;
     localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-    setToken(res.token);
     setUser(res.user);
+    setToken(res.token);
     return res.user;
   }, []);
 
   const signup = useCallback(async (payload: SignupPayload) => {
     const res = await signupRequest(payload);
+    hydratedTokenRef.current = res.token;
     localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-    setToken(res.token);
     setUser(res.user);
+    setToken(res.token);
     return res.user;
   }, []);
 
@@ -217,6 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Ignore network errors when clearing local session
       }
     }
+    hydratedTokenRef.current = null;
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
@@ -247,6 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const clearOauthError = useCallback(() => setOauthError(null), []);
+  const clearOauthWelcome = useCallback(() => setOauthWelcomeName(null), []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -255,7 +299,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       authProviders,
       oauthError,
+      oauthWelcomeName,
       clearOauthError,
+      clearOauthWelcome,
       setSession,
       login,
       signup,
@@ -269,7 +315,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       authProviders,
       oauthError,
+      oauthWelcomeName,
       clearOauthError,
+      clearOauthWelcome,
       setSession,
       login,
       signup,

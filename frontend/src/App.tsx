@@ -7,6 +7,7 @@ import { Logo } from "./components/ui/Food";
 import { useAuth } from "./context/AuthContext";
 import { useToast } from "./context/ToastContext";
 import { fetchHealth } from "./lib/api";
+import { firstName } from "./lib/format";
 import type { HealthStatus } from "./lib/types";
 import { Landing } from "./pages/Landing";
 import { Workspace } from "./pages/Workspace";
@@ -32,7 +33,14 @@ function readInitialGroupCode(): string | null {
 }
 
 export default function App() {
-  const { user, loading: authLoading, oauthError, clearOauthError } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    oauthError,
+    oauthWelcomeName,
+    clearOauthError,
+    clearOauthWelcome,
+  } = useAuth();
   const toast = useToast();
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -47,6 +55,20 @@ export default function App() {
     toast.error("Google sign-in didn't finish", { description: oauthError });
     clearOauthError();
   }, [oauthError, clearOauthError, toast]);
+
+  useEffect(() => {
+    if (!oauthWelcomeName || !user) return;
+    const verifiedNote =
+      user.auth_provider === "both"
+        ? "Signed in with Google + Email verified."
+        : user.onboarding_completed
+          ? "Signed in with Google."
+          : "Signed in with Google — complete 1 quick setup step.";
+    toast.success(`Welcome, ${firstName(oauthWelcomeName)}!`, {
+      description: verifiedNote,
+    });
+    clearOauthWelcome();
+  }, [oauthWelcomeName, user, clearOauthWelcome, toast]);
 
   useEffect(() => {
     let active = true;

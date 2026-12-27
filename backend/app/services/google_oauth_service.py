@@ -428,6 +428,10 @@ async def _upsert_google_user(
             user.avatar_url = avatar_url
         if not user.email_verified:
             user.email_verified = True
+        has_pw = bool(user.password_hash and user.password_hash.startswith("$2"))
+        expected_provider = "both" if has_pw else "google"
+        if user.auth_provider != expected_provider:
+            user.auth_provider = expected_provider
         await db.flush()
         return user, False
 
