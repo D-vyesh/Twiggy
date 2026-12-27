@@ -21,7 +21,7 @@ import type { Order, OrderPreview } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Feedback";
-import { VegMark } from "../components/ui/Food";
+import { DishImage, VegMark } from "../components/ui/Food";
 import { CloseButton, Modal } from "../components/ui/Modal";
 
 interface CheckoutModalProps {
@@ -163,7 +163,13 @@ export function CheckoutModal({ open, onClose, onOrderPlaced }: CheckoutModalPro
               <ul className="mt-2.5 divide-y divide-stone-100 dark:divide-white/[0.06]">
                 {preview.items.map((item) => (
                   <li key={item.dish_id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <DishImage
+                        src={item.image_url}
+                        alt={item.dish_name}
+                        className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-stone-200/70 dark:ring-white/10"
+                        emojiClassName="text-base"
+                      />
                       <VegMark type={item.veg_type} />
                       <span className="truncate font-medium text-stone-800 dark:text-stone-200">
                         {item.dish_name}

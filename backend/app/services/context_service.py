@@ -380,6 +380,7 @@ async def get_contextual_suggestions(
                         eta_minutes=eta,
                         rating=dish.rating,
                         reason_tag=tag,
+                        image_url=dish.image_url or "",
                     ),
                 )
             )

@@ -22,6 +22,8 @@ export function ExplorePanel({ onAskGenie }: ExplorePanelProps) {
     city: user?.city ?? "Bengaluru",
     cuisine: null,
     vegOnly: false,
+    jainOnly: false,
+    spicyOnly: false,
     topRated: false,
     fast: false,
     budget: false,
@@ -66,6 +68,8 @@ export function ExplorePanel({ onAskGenie }: ExplorePanelProps) {
       query: debouncedQuery.trim() || undefined,
       cuisine: filters.cuisine ?? undefined,
       veg_only: filters.vegOnly || undefined,
+      jain_only: filters.jainOnly || undefined,
+      min_spice_level: filters.spicyOnly ? 3 : undefined,
       min_rating: filters.topRated ? 4 : undefined,
       max_eta_minutes: filters.fast ? 30 : undefined,
       max_price: filters.budget ? 300 : undefined,
@@ -73,7 +77,7 @@ export function ExplorePanel({ onAskGenie }: ExplorePanelProps) {
       safe_only: filters.safeOnly,
       limit: 60,
     }),
-    [filters.city, debouncedQuery, filters.cuisine, filters.vegOnly, filters.topRated, filters.fast, filters.budget, filters.showClosed, filters.safeOnly]
+    [filters.city, debouncedQuery, filters.cuisine, filters.vegOnly, filters.jainOnly, filters.spicyOnly, filters.topRated, filters.fast, filters.budget, filters.showClosed, filters.safeOnly]
   );
 
   useEffect(() => {
@@ -165,7 +169,17 @@ export function ExplorePanel({ onAskGenie }: ExplorePanelProps) {
                 variant="subtle"
                 size="sm"
                 onClick={() =>
-                  setFilters((f) => ({ ...f, query: "", cuisine: null, vegOnly: false, topRated: false, fast: false, budget: false }))
+                  setFilters((f) => ({
+                    ...f,
+                    query: "",
+                    cuisine: null,
+                    vegOnly: false,
+                    jainOnly: false,
+                    spicyOnly: false,
+                    topRated: false,
+                    fast: false,
+                    budget: false,
+                  }))
                 }
               >
                 Reset filters

@@ -202,6 +202,18 @@ export function Workspace({
     [setTab]
   );
 
+  const handleGroupOrderPlaced = useCallback(
+    (ord: Order) => {
+      upsertOrder(ord);
+      setFocusedOrderId(ord.id);
+    },
+    [upsertOrder]
+  );
+
+  const handleConsumeInviteCode = useCallback(() => {
+    setIncomingGroupCode(null);
+  }, []);
+
   const clearQueuedPrompt = useCallback(() => setQueuedPrompt(null), []);
 
   return (
@@ -229,6 +241,7 @@ export function Workspace({
               preferences={preferences}
               contextSuggestions={contextSuggestions}
               activeOrders={activeOrders}
+              allOrders={orders}
               queuedPrompt={queuedPrompt}
               onConsumeQueuedPrompt={clearQueuedPrompt}
               onGoExplore={() => setTab("explore")}
@@ -240,11 +253,8 @@ export function Workspace({
           {tab === "group" && (
             <GroupOrderPanel
               initialInviteCode={incomingGroupCode}
-              onConsumeInviteCode={() => setIncomingGroupCode(null)}
-              onOrderPlaced={(ord) => {
-                upsertOrder(ord);
-                setFocusedOrderId(ord.id);
-              }}
+              onConsumeInviteCode={handleConsumeInviteCode}
+              onOrderPlaced={handleGroupOrderPlaced}
               onCancelPlacedOrder={handleCancelOrder}
             />
           )}

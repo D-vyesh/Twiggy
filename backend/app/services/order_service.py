@@ -61,6 +61,7 @@ def _serialize_order(order: Order, computed_status: str) -> OrderOut:
             unit_price=item.unit_price,
             quantity=item.quantity,
             line_total=item.unit_price * item.quantity,
+            image_url=(item.dish.image_url or "") if item.dish is not None else "",
         )
         for item in order.items
     ]
@@ -250,7 +251,10 @@ async def place_order(
 
     created = await db.scalar(
         select(Order)
-        .options(selectinload(Order.items), selectinload(Order.restaurant))
+        .options(
+            selectinload(Order.items).selectinload(OrderItem.dish),
+            selectinload(Order.restaurant),
+        )
         .where(Order.id == order_id)
     )
     assert created is not None
@@ -262,7 +266,10 @@ async def list_orders(db: AsyncSession, user: User) -> list[OrderOut]:
         (
             await db.scalars(
                 select(Order)
-                .options(selectinload(Order.items), selectinload(Order.restaurant))
+                .options(
+                    selectinload(Order.items).selectinload(OrderItem.dish),
+                    selectinload(Order.restaurant),
+                )
                 .where(Order.user_id == user.id)
                 .order_by(Order.placed_at.desc())
             )
@@ -287,7 +294,10 @@ async def track_order(
 ) -> OrderOut:
     order = await db.scalar(
         select(Order)
-        .options(selectinload(Order.items), selectinload(Order.restaurant))
+        .options(
+            selectinload(Order.items).selectinload(OrderItem.dish),
+            selectinload(Order.restaurant),
+        )
         .where(Order.id == order_id.strip().upper(), Order.user_id == user.id)
     )
     if order is None:
@@ -309,7 +319,10 @@ async def track_latest_order(
 ) -> OrderOut:
     order = await db.scalar(
         select(Order)
-        .options(selectinload(Order.items), selectinload(Order.restaurant))
+        .options(
+            selectinload(Order.items).selectinload(OrderItem.dish),
+            selectinload(Order.restaurant),
+        )
         .where(Order.user_id == user.id)
         .order_by(Order.placed_at.desc())
         .limit(1)
@@ -333,7 +346,10 @@ async def cancel_order(
 ) -> OrderOut:
     order = await db.scalar(
         select(Order)
-        .options(selectinload(Order.items), selectinload(Order.restaurant))
+        .options(
+            selectinload(Order.items).selectinload(OrderItem.dish),
+            selectinload(Order.restaurant),
+        )
         .where(Order.id == order_id.strip().upper(), Order.user_id == user.id)
     )
     if order is None:

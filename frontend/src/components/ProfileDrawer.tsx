@@ -75,15 +75,10 @@ export function ProfileDrawer({ isOpen, onClose }: ProfileDrawerProps) {
   return (
     <Drawer open={isOpen} onClose={onClose} labelledBy="profile-drawer-title" className="sm:max-w-md">
       {/* Gradient header */}
-      <div className="relative shrink-0 overflow-hidden bg-brand-gradient px-6 pb-6 pt-6 text-white">
-        <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
-        <CloseButton
-          onClick={onClose}
-          label="Close profile drawer"
-          className="absolute right-3 top-3 bg-black/20 text-white hover:bg-black/35 hover:text-white"
-        />
-        <div className="relative flex items-center gap-4">
-          <Avatar name={user.name} size="lg" className="ring-4 ring-white/25" />
+      <div className="relative shrink-0 overflow-clip bg-brand-gradient px-6 pb-6 pt-6 text-white">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
+        <div className="relative flex items-center gap-4 pr-10">
+          <Avatar name={user.name} size="lg" className="ring-4 ring-white/25 dark:ring-white/25" />
           <div className="min-w-0">
             <h2 id="profile-drawer-title" className="truncate text-xl font-extrabold">
               {user.name}
@@ -94,6 +89,11 @@ export function ProfileDrawer({ isOpen, onClose }: ProfileDrawerProps) {
             </span>
           </div>
         </div>
+        <CloseButton
+          onClick={onClose}
+          label="Close profile drawer"
+          className="absolute right-3 top-3 z-10 bg-black/20 text-white hover:bg-black/35 hover:text-white dark:text-white dark:hover:bg-black/40 dark:hover:text-white"
+        />
       </div>
 
       {/* Form body */}

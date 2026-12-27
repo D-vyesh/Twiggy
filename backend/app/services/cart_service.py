@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db.models import CartItem, Dish, User
 from app.schemas.commerce import CartItemOut, CartOut
+from app.services.catalog_service import resolve_origin_for_city
 from app.services.errors import GuardrailViolationError, NotFoundError
 from app.services.eta_service import compute_distance_and_travel, compute_eta_from_travel
 from app.services.guardrails import (
@@ -69,11 +70,13 @@ def serialize_cart(user: User, cart_rows: list[CartItem]) -> CartOut:
                 quantity=row.quantity,
                 line_total=line_total,
                 prep_minutes=dish.prep_minutes,
+                image_url=dish.image_url or "",
             )
         )
 
+    origin_lat, origin_lng = resolve_origin_for_city(user, restaurant.city)
     _, travel_minutes = compute_distance_and_travel(
-        user.lat, user.lng, restaurant.lat, restaurant.lng
+        origin_lat, origin_lng, restaurant.lat, restaurant.lng
     )
     eta = compute_eta_from_travel(max_prep, travel_minutes)
 

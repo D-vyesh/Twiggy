@@ -91,6 +91,7 @@ interface ChatPanelProps {
   preferences: UserPreferences | null;
   contextSuggestions?: ContextualSuggestions | null;
   activeOrders?: Order[];
+  allOrders?: Order[];
   queuedPrompt: { id: number; text: string } | null;
   onConsumeQueuedPrompt: () => void;
   onGoExplore: () => void;
@@ -103,6 +104,7 @@ export function ChatPanel({
   preferences,
   contextSuggestions = null,
   activeOrders = [],
+  allOrders = [],
   queuedPrompt,
   onConsumeQueuedPrompt,
   onGoExplore,
@@ -732,31 +734,38 @@ export function ChatPanel({
         ) : (
           <div className="space-y-5">
             {(() => {
+              const ordersById = new Map(
+                (allOrders.length > 0 ? allOrders : activeOrders).map((o) => [o.id, o])
+              );
               const latestActivePreviewMsgId = activePreview?.confirmation_id
                 ? ([...messages]
                     .reverse()
                     .find((msg) => msg.preview?.confirmation_id === activePreview.confirmation_id)
                     ?.id ?? null)
                 : null;
-              return messages.map((m) => (
-                <MessageBubble
-                  key={m.id}
-                  message={m}
-                  userName={user?.name ?? "You"}
-                  activeConfirmationId={
-                    m.id === latestActivePreviewMsgId ? activePreview?.confirmation_id : null
-                  }
-                  streaming={streaming}
-                  ttsSupported={voice.ttsSupported}
-                  isSpeaking={voice.speaking && voice.speakingMessageId === m.id}
-                  onSpeak={(replyText, msgId) => voice.speak(replyText, msgId)}
-                  onStopSpeaking={voice.stopSpeaking}
-                  onQuickPrompt={(p) => void sendMessage(p)}
-                  onOrderUpdated={onOrderUpdated}
-                  onCancelOrder={onCancelOrder}
-                  onExplore={onGoExplore}
-                />
-              ));
+              return messages.map((m) => {
+                const syncedOrder = m.order ? (ordersById.get(m.order.id) ?? m.order) : null;
+                const displayMsg = syncedOrder && syncedOrder !== m.order ? { ...m, order: syncedOrder } : m;
+                return (
+                  <MessageBubble
+                    key={m.id}
+                    message={displayMsg}
+                    userName={user?.name ?? "You"}
+                    activeConfirmationId={
+                      m.id === latestActivePreviewMsgId ? activePreview?.confirmation_id : null
+                    }
+                    streaming={streaming}
+                    ttsSupported={voice.ttsSupported}
+                    isSpeaking={voice.speaking && voice.speakingMessageId === m.id}
+                    onSpeak={(replyText, msgId) => voice.speak(replyText, msgId)}
+                    onStopSpeaking={voice.stopSpeaking}
+                    onQuickPrompt={(p) => void sendMessage(p)}
+                    onOrderUpdated={onOrderUpdated}
+                    onCancelOrder={onCancelOrder}
+                    onExplore={onGoExplore}
+                  />
+                );
+              });
             })()}
             <div ref={scrollEndRef} />
           </div>

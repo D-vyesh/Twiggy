@@ -38,6 +38,7 @@ class SuggestedDishOut(BaseModel):
     eta_minutes: int
     rating: float
     reason_tag: str
+    image_url: str = ""
 
 
 class ContextualSuggestionsOut(BaseModel):

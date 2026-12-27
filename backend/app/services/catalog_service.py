@@ -18,15 +18,18 @@ from app.services.guardrails import (
 )
 
 
-def _resolve_search_origin(user: User, explicit_city: str | None) -> tuple[float, float]:
-    """Use user's exact coordinates for same-city searches; use city centroid for cross-city."""
-    if explicit_city:
-        cleaned = explicit_city.strip().lower()
+def resolve_origin_for_city(user: User, target_city: str | None) -> tuple[float, float]:
+    """Use user's exact coordinates for same-city requests; use city centroid for cross-city."""
+    if target_city:
+        cleaned = target_city.strip().lower()
         if cleaned and cleaned != user.city.strip().lower():
             for canonical, coords in CITY_COORDINATES.items():
                 if canonical.lower() == cleaned:
                     return coords[0], coords[1]
     return user.lat, user.lng
+
+
+_resolve_search_origin = resolve_origin_for_city
 
 
 def _serialize_dish(dish: Dish, user: User, travel_minutes: int) -> DishOut:
@@ -44,6 +47,7 @@ def _serialize_dish(dish: Dish, user: User, travel_minutes: int) -> DishOut:
         price=dish.price,
         prep_minutes=dish.prep_minutes,
         rating=dish.rating,
+        image_url=dish.image_url or "",
         eta_minutes=eta,
         diet_compatible=diet_ok,
         allergen_conflicts=conflicts,
@@ -177,6 +181,7 @@ async def search_restaurants(
                 open_hours=rest.open_hours,
                 is_open=rest.is_open,
                 price_band=rest.price_band,
+                image_url=rest.image_url or "",
                 distance_km=distance_km,
                 travel_minutes=travel_minutes,
                 estimated_eta_minutes=est_eta,
@@ -216,8 +221,9 @@ async def get_restaurant_menu(
             details={"restaurant_id": restaurant_id},
         )
 
+    origin_lat, origin_lng = resolve_origin_for_city(user, rest.city)
     distance_km, travel_minutes = compute_distance_and_travel(
-        user.lat, user.lng, rest.lat, rest.lng
+        origin_lat, origin_lng, rest.lat, rest.lng
     )
     safe_desc, _ = sanitize_restaurant_description(rest.description)
 
@@ -263,6 +269,7 @@ async def get_restaurant_menu(
         open_hours=rest.open_hours,
         is_open=rest.is_open,
         price_band=rest.price_band,
+        image_url=rest.image_url or "",
         distance_km=distance_km,
         travel_minutes=travel_minutes,
         estimated_eta_minutes=est_eta,

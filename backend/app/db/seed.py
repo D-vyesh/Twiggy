@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import CITY_COORDINATES, get_settings
 from app.db.models import Dish, Restaurant, User
 from app.db.session import dispose_db, get_session_factory, init_db
+from app.services.dish_images import resolve_dish_image_url, resolve_restaurant_image_url
 
 DEMO_USERS = [
     {
@@ -55,7 +56,13 @@ async def seed_database(session: AsyncSession, data_dir: Path | None = None) -> 
     restaurants_raw = json.loads(restaurants_path.read_text(encoding="utf-8"))
     dishes_raw = json.loads(dishes_path.read_text(encoding="utf-8"))
 
-    existing_rest_ids = set((await session.scalars(select(Restaurant.id))).all())
+    dishes_by_rest: dict[str, list[str]] = {}
+    for row in dishes_raw:
+        dishes_by_rest.setdefault(row["restaurant_id"], []).append(row["name"])
+
+    existing_rests = {
+        r.id: r for r in (await session.scalars(select(Restaurant))).all()
+    }
     new_restaurants = [
         Restaurant(
             id=row["id"],
@@ -69,15 +76,30 @@ async def seed_database(session: AsyncSession, data_dir: Path | None = None) -> 
             open_hours=row.get("open_hours", "10:00-23:00"),
             is_open=bool(row["is_open"]),
             price_band=int(row.get("price_band", 2)),
+            image_url=resolve_restaurant_image_url(
+                row["id"], dishes_by_rest.get(row["id"]), data_dir=resolved_dir
+            ),
         )
         for row in restaurants_raw
-        if row["id"] not in existing_rest_ids
+        if row["id"] not in existing_rests
     ]
     if new_restaurants:
         session.add_all(new_restaurants)
         await session.flush()
 
-    existing_dish_ids = set((await session.scalars(select(Dish.id))).all())
+    # Idempotently backfill cover photos for pre-existing restaurants
+    for row in restaurants_raw:
+        existing_rest = existing_rests.get(row["id"])
+        if existing_rest is not None:
+            resolved_url = resolve_restaurant_image_url(
+                row["id"], dishes_by_rest.get(row["id"]), data_dir=resolved_dir
+            )
+            if resolved_url and existing_rest.image_url != resolved_url:
+                existing_rest.image_url = resolved_url
+
+    existing_dishes = {
+        d.id: d for d in (await session.scalars(select(Dish))).all()
+    }
     new_dishes = [
         Dish(
             id=row["id"],
@@ -90,13 +112,22 @@ async def seed_database(session: AsyncSession, data_dir: Path | None = None) -> 
             price=int(row["price"]),
             prep_minutes=int(row["prep_minutes"]),
             rating=float(row["rating"]),
+            image_url=resolve_dish_image_url(row["name"], data_dir=resolved_dir),
         )
         for row in dishes_raw
-        if row["id"] not in existing_dish_ids
+        if row["id"] not in existing_dishes
     ]
     if new_dishes:
         session.add_all(new_dishes)
         await session.flush()
+
+    # Idempotently backfill dish photos for all pre-existing dishes
+    for row in dishes_raw:
+        existing_dish = existing_dishes.get(row["id"])
+        if existing_dish is not None:
+            resolved_url = resolve_dish_image_url(row["name"], data_dir=resolved_dir)
+            if resolved_url and existing_dish.image_url != resolved_url:
+                existing_dish.image_url = resolved_url
 
     existing_emails = set((await session.scalars(select(User.email))).all())
     for demo in DEMO_USERS:

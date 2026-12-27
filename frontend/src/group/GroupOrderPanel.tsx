@@ -35,7 +35,7 @@ import {
   updateGroupItemRequest,
 } from "../lib/api";
 import { cn } from "../lib/cn";
-import { formatINR } from "../lib/format";
+import { formatINR, STATUS_LABELS } from "../lib/format";
 import {
   allergenLabel,
   DIET_LABELS,
@@ -50,7 +50,7 @@ import {
 } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
-import { Avatar, VegMark } from "../components/ui/Food";
+import { Avatar, DishImage, VegMark } from "../components/ui/Food";
 import { OrderTimelineCard } from "../orders/OrderTimeline";
 
 interface GroupOrderPanelProps {
@@ -748,7 +748,9 @@ export function GroupOrderPanel({
                     <div className="font-bold tabular-nums text-stone-900 dark:text-white">
                       {formatINR(m.subtotal)}
                     </div>
-                    <div className="text-[10px] text-stone-400">{m.item_count} items</div>
+                    <div className="text-[10px] text-stone-400">
+                      {m.item_count} {m.item_count === 1 ? "item" : "items"}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -775,7 +777,8 @@ export function GroupOrderPanel({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-stone-900 dark:text-white">
-                Shared Cart ({activeGroup.item_count} items · {formatINR(activeGroup.subtotal)})
+                Shared Cart ({activeGroup.item_count}{" "}
+                {activeGroup.item_count === 1 ? "item" : "items"} · {formatINR(activeGroup.subtotal)})
               </h3>
               {activeGroup.requires_high_value_confirm && (
                 <Badge tone="danger">High-value &gt; ₹2,000 (2-step confirm)</Badge>
@@ -796,10 +799,17 @@ export function GroupOrderPanel({
                     <div
                       key={item.id}
                       className={cn(
-                        "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs",
+                        "flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs",
                         !item.is_safe && "bg-red-50/70 dark:bg-red-500/10"
                       )}
                     >
+                      <DishImage
+                        src={item.image_url}
+                        alt={item.dish_name}
+                        cuisine={activeGroup.restaurant_cuisine}
+                        className="h-9 w-9 shrink-0 rounded-lg ring-1 ring-stone-200/70 dark:ring-white/10"
+                        emojiClassName="text-sm"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <VegMark type={item.veg_type} className="h-3.5 w-3.5 [&>span]:h-1.5 [&>span]:w-1.5" />
@@ -943,11 +953,24 @@ export function GroupOrderPanel({
                   onLiveUpdate={onOrderPlaced}
                 />
               ) : (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
-                  Host <strong>{activeGroup.host_name}</strong> placed Order{" "}
-                  <code className="font-mono font-bold">{activeGroup.placed_order.id}</code> (
-                  {formatINR(activeGroup.placed_order.total_amount)} · ETA ~
-                  {activeGroup.placed_order.eta_minutes}m).
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
+                  <span>
+                    Host <strong>{activeGroup.host_name}</strong> placed Order{" "}
+                    <code className="font-mono font-bold">{activeGroup.placed_order.id}</code> (
+                    {formatINR(activeGroup.placed_order.total_amount)} · ETA ~
+                    {activeGroup.placed_order.eta_minutes}m).
+                  </span>
+                  <Badge
+                    tone={
+                      activeGroup.placed_order.status === "CANCELLED"
+                        ? "danger"
+                        : activeGroup.placed_order.status === "DELIVERED"
+                          ? "success"
+                          : "brand"
+                    }
+                  >
+                    {STATUS_LABELS[activeGroup.placed_order.status] ?? activeGroup.placed_order.status}
+                  </Badge>
                 </div>
               )}
             </div>
@@ -991,6 +1014,16 @@ export function GroupOrderPanel({
                           : "border-stone-200/60 bg-stone-50/70 opacity-65 dark:border-white/[0.06] dark:bg-white/[0.01]"
                       )}
                     >
+                      <DishImage
+                        src={dish.image_url}
+                        alt={dish.name}
+                        cuisine={activeGroup.restaurant_cuisine}
+                        className={cn(
+                          "h-13 w-14 shrink-0 rounded-xl ring-1 ring-stone-200/70 dark:ring-white/10",
+                          !safety.ok && "grayscale-[45%]"
+                        )}
+                        emojiClassName="text-lg"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <VegMark type={dish.veg_type} className="h-3.5 w-3.5 shrink-0 [&>span]:h-1.5 [&>span]:w-1.5" />

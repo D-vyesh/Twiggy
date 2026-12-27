@@ -63,11 +63,25 @@ _NEGATION_OR_EDIT_RE = re.compile(
     r"instead|swap|replace|change|remove|delete|make\s+it|add\s+more|less\s+spicy|more\s+spicy|"
     r"nahi|nahin|naa|mat|ruko|ruk\s+jao|rukjao|rehne\s+do|rehnedo|chhodo|chodo|"
     r"badal|badlo|hata|hatao|nikal|nikalo|do\s+plate|do\s+kar|teen\s+kar|"
+    r"char\s+kar|chaar\s+kar|paanch\s+kar|panch\s+kar|"
+    r"\d+\s*(?:plate|plates|piece|pieces|pcs|x)?\s*(?:kar|kardo|kar\s+do|chahiye)|"
     r"ek\s+aur|aur\s+add|kam\s+teekha|zyada\s+teekha|jada\s+teekha|"
+    r"kam\s+mirchi|zyada\s+mirchi|jada\s+mirchi|mirchi\s+kam|"
     r"bina|iske\s+badle|dusra|doosra|extra"
     r")\b",
     re.IGNORECASE,
 )
+
+
+def _is_truncated_reply(text: str, finish_reason: str | None) -> bool:
+    """Detect premature mid-sentence micro-fragments (e.g. 'I noticed you') for 1-shot retry."""
+    cleaned = text.strip()
+    if not cleaned:
+        return False
+    ends_cleanly = cleaned.endswith((".", "!", "?", "।", "”", '"', ")", "`", "*"))
+    if finish_reason in {"length", "content_filter"} and not ends_cleanly:
+        return True
+    return len(cleaned) < 35 and not ends_cleanly
 
 
 def is_affirmative_confirmation(user_text: str) -> bool:
@@ -398,9 +412,10 @@ class GenieAgent:
             raw_token, mcp_asgi_app=mcp_asgi_app, mcp_server=mcp_server
         ) as bridge:
             openai_tools = bridge.list_openai_tools()
+            truncation_retries = 0
 
             for step_idx in range(1, settings.agent_max_steps + 1):
-                allow_tools = step_idx < settings.agent_max_steps
+                allow_tools = step_idx < settings.agent_max_steps and truncation_retries == 0
                 step_tools = openai_tools if allow_tools else []
 
                 if reply_chunks and not reply_chunks[-1].endswith(("\n", " ")):
@@ -446,6 +461,35 @@ class GenieAgent:
                 usage.total_tokens += step_complete.total_tokens
 
                 if not step_complete.tool_calls:
+                    combined_so_far = "".join(reply_chunks).strip()
+                    if (
+                        truncation_retries == 0
+                        and step_idx < settings.agent_max_steps
+                        and (traces or len(combined_so_far) < 25)
+                        and _is_truncated_reply(combined_so_far, step_complete.finish_reason)
+                    ):
+                        truncation_retries += 1
+                        logger.warning(
+                            "Detected premature truncated LLM reply (%r, finish_reason=%s); "
+                            "retrying final synthesis once.",
+                            combined_so_far,
+                            step_complete.finish_reason,
+                        )
+                        llm_messages.append(
+                            {"role": "assistant", "content": step_complete.content or ""}
+                        )
+                        llm_messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Your previous response was cut off mid-sentence. "
+                                    "Write a complete, concise reply answering the user's request "
+                                    "based on the tool results above without calling more tools."
+                                ),
+                            }
+                        )
+                        reply_chunks.clear()
+                        continue
                     break
 
                 assistant_turn_msg: dict[str, Any] = {

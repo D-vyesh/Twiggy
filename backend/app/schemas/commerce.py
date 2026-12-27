@@ -18,6 +18,7 @@ class DishOut(BaseModel):
     price: int
     prep_minutes: int
     rating: float
+    image_url: str = ""
     eta_minutes: int
     diet_compatible: bool
     allergen_conflicts: list[str]
@@ -36,6 +37,7 @@ class RestaurantOut(BaseModel):
     open_hours: str
     is_open: bool
     price_band: int
+    image_url: str = ""
     distance_km: float
     travel_minutes: int
     estimated_eta_minutes: int
@@ -70,6 +72,7 @@ class CartItemOut(BaseModel):
     quantity: int
     line_total: int
     prep_minutes: int
+    image_url: str = ""
 
 
 class CartOut(BaseModel):
@@ -111,6 +114,7 @@ class OrderItemOut(BaseModel):
     unit_price: int
     quantity: int
     line_total: int
+    image_url: str = ""
 
 
 class OrderOut(BaseModel):

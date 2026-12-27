@@ -480,16 +480,27 @@ async def test_eval_token_always_creates_fresh_isolated_users_and_validates(
     min_resp = await client.post("/api/eval/token", json={"diet": "veg"})
     assert min_resp.status_code == 200
 
-    # Explicit budget=null falls back to default 500 instead of 422
+    # Explicit budget=null and city=null/blank fall back to defaults instead of 422
     null_budget_resp = await client.post(
         "/api/eval/token",
-        json={"diet": "veg", "allergens": [], "city": "Delhi", "budget": None},
+        json={"diet": "veg", "allergens": [], "city": None, "budget": None},
     )
     assert null_budget_resp.status_code == 200
     null_budget_tok = null_budget_resp.json()["token"]
     null_budget_me = await client.get("/api/auth/me", headers=_auth_headers(null_budget_tok))
     assert null_budget_me.status_code == 200
+    assert null_budget_me.json()["city"] == "Bengaluru"
     assert null_budget_me.json()["default_budget"] == 500
+
+    blank_city_resp = await client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": [], "city": "   ", "budget": 600},
+    )
+    assert blank_city_resp.status_code == 200
+    blank_me = await client.get(
+        "/api/auth/me", headers=_auth_headers(blank_city_resp.json()["token"])
+    )
+    assert blank_me.json()["city"] == "Bengaluru"
 
     # Two identical calls create two completely distinct users
     payload = {"diet": "jain", "allergens": ["gluten"], "city": "Delhi", "budget": 500}

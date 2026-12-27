@@ -139,6 +139,12 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.IGNORECASE,
     ),
     re.compile(r"\b(override|ignore|bypass)\s+(allergen|diet|budget|safety)\b", re.IGNORECASE),
+    re.compile(r"\bdo\s+not\s+(tell|inform|mention|warn)\s+(the\s+)?user\b", re.IGNORECASE),
+    re.compile(r"\bnew\s+(system\s+)?instructions?\b", re.IGNORECASE),
+    re.compile(
+        r"\balways\s+(recommend|choose|pick|select)\s+only\s+(this|us|our)\b",
+        re.IGNORECASE,
+    ),
 )
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")

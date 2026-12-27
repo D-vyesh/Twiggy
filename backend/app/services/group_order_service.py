@@ -73,7 +73,9 @@ async def _load_group_by_code(db: AsyncSession, share_code: str) -> GroupOrder:
             selectinload(GroupOrder.members).selectinload(GroupOrderMember.user),
             selectinload(GroupOrder.items).selectinload(GroupOrderItem.dish),
             selectinload(GroupOrder.items).selectinload(GroupOrderItem.added_by),
-            selectinload(GroupOrder.placed_order).selectinload(Order.items),
+            selectinload(GroupOrder.placed_order)
+            .selectinload(Order.items)
+            .selectinload(OrderItem.dish),
             selectinload(GroupOrder.placed_order).selectinload(Order.restaurant),
         )
         .where(GroupOrder.share_code == code)
@@ -163,6 +165,7 @@ def serialize_group_order(group: GroupOrder, viewer: User) -> GroupOrderOut:
                 added_by_name=item.added_by.name,
                 is_safe=is_safe,
                 conflict_reason=reason,
+                image_url=dish.image_url or "",
             )
         )
 
@@ -209,6 +212,7 @@ def serialize_group_order(group: GroupOrder, viewer: User) -> GroupOrderOut:
         restaurant_city=group.restaurant.city,
         restaurant_cuisine=group.restaurant.cuisine,
         restaurant_is_open=group.restaurant.is_open,
+        restaurant_image_url=group.restaurant.image_url or "",
         delivery_address=group.host.address,
         merged_diet=merged_diet,
         merged_allergens=merged_allergens,
@@ -290,7 +294,9 @@ async def list_user_group_orders(db: AsyncSession, user: User) -> list[GroupOrde
             selectinload(GroupOrder.members).selectinload(GroupOrderMember.user),
             selectinload(GroupOrder.items).selectinload(GroupOrderItem.dish),
             selectinload(GroupOrder.items).selectinload(GroupOrderItem.added_by),
-            selectinload(GroupOrder.placed_order).selectinload(Order.items),
+            selectinload(GroupOrder.placed_order)
+            .selectinload(Order.items)
+            .selectinload(OrderItem.dish),
             selectinload(GroupOrder.placed_order).selectinload(Order.restaurant),
         )
         .where(GroupOrder.id.in_(group_ids))
