@@ -8,6 +8,8 @@ import {
   MapPin,
   ShieldAlert,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { FormattedMessage } from "../components/FormattedMessage";
 import { Badge } from "../components/ui/Badge";
@@ -124,6 +126,10 @@ interface MessageBubbleProps {
   userName: string;
   activeConfirmationId?: string | null;
   streaming?: boolean;
+  ttsSupported?: boolean;
+  isSpeaking?: boolean;
+  onSpeak?: (text: string, messageId: string) => void;
+  onStopSpeaking?: () => void;
   onQuickPrompt: (prompt: string) => void;
   onOrderUpdated: (order: Order) => void;
   onCancelOrder: (orderId: string) => Promise<void>;
@@ -135,6 +141,10 @@ export function MessageBubble({
   userName,
   activeConfirmationId,
   streaming,
+  ttsSupported = false,
+  isSpeaking = false,
+  onSpeak,
+  onStopSpeaking,
   onQuickPrompt,
   onOrderUpdated,
   onCancelOrder,
@@ -249,12 +259,32 @@ export function MessageBubble({
           />
         )}
 
-        <p className="pl-1 text-[10.5px] text-stone-400">
-          Genie · {formatClock(message.created_at)}
-          {message.latency_ms && !message.streaming
-            ? ` · ${(message.latency_ms / 1000).toFixed(1)}s`
-            : ""}
-        </p>
+        <div className="flex items-center gap-2 pl-1 text-[10.5px] text-stone-400">
+          <span>
+            Genie · {formatClock(message.created_at)}
+            {message.latency_ms && !message.streaming
+              ? ` · ${(message.latency_ms / 1000).toFixed(1)}s`
+              : ""}
+          </span>
+          {ttsSupported && message.content && !message.streaming && onSpeak && (
+            <button
+              type="button"
+              onClick={() => (isSpeaking ? onStopSpeaking?.() : onSpeak(message.content, message.id))}
+              aria-label={isSpeaking ? "Stop reading reply" : "Read reply aloud"}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 transition hover:bg-stone-100 hover:text-brand-600 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-brand-300"
+            >
+              {isSpeaking ? (
+                <>
+                  <VolumeX className="h-3 w-3 text-rose-500" /> Stop
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-3 w-3" /> Listen
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
