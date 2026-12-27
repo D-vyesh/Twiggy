@@ -1,4 +1,6 @@
 import { Ban, Heart, RotateCcw } from "lucide-react";
+import { DishImage } from "../components/ui/Food";
+import { useAuth } from "../context/AuthContext";
 import { formatINR } from "../lib/format";
 import type { UserPreferences } from "../lib/types";
 
@@ -8,6 +10,7 @@ interface PreferencesCardProps {
 }
 
 export function PreferencesCard({ preferences, onOrderUsual }: PreferencesCardProps) {
+  const { user } = useAuth();
   if (!preferences || preferences.usual_dishes.length === 0) {
     return null;
   }
@@ -31,12 +34,20 @@ export function PreferencesCard({ preferences, onOrderUsual }: PreferencesCardPr
 
       <ul className="mt-3.5 space-y-2">
         {preferences.usual_dishes.slice(0, 3).map((dish) => {
-          const canOrder = dish.safe_for_user && dish.restaurant_is_open;
+          const sameCity =
+            !user || dish.restaurant_city.toLowerCase() === user.city.toLowerCase();
+          const canOrder = dish.safe_for_user && dish.restaurant_is_open && sameCity;
           return (
             <li
               key={dish.dish_id}
               className="flex items-center justify-between gap-2.5 rounded-2xl bg-stone-50 px-3 py-2.5 text-xs dark:bg-white/[0.04]"
             >
+              <DishImage
+                src={dish.image_url}
+                alt={dish.dish_name}
+                className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-stone-200/70 dark:ring-white/10"
+                emojiClassName="text-base"
+              />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-bold text-stone-900 dark:text-white">
                   {dish.dish_name}
@@ -62,7 +73,7 @@ export function PreferencesCard({ preferences, onOrderUsual }: PreferencesCardPr
                 </button>
               ) : (
                 <span className="shrink-0 rounded-lg bg-stone-200/70 px-2 py-1 text-[10px] font-semibold text-stone-500 dark:bg-white/10 dark:text-stone-400">
-                  {dish.safe_for_user ? "Closed" : "Blocked"}
+                  {!dish.safe_for_user ? "Blocked" : !dish.restaurant_is_open ? "Closed" : dish.restaurant_city}
                 </span>
               )}
             </li>

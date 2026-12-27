@@ -91,6 +91,7 @@ class Restaurant(Base):
     open_hours: Mapped[str] = mapped_column(String(32), nullable=False, default="10:00-23:00")
     is_open: Mapped[bool] = mapped_column(Boolean, index=True, nullable=False, default=True)
     price_band: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    image_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
 
     dishes: Mapped[list[Dish]] = relationship(
         back_populates="restaurant", cascade="all, delete-orphan"
@@ -114,6 +115,7 @@ class Dish(Base):
     price: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
     prep_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     rating: Mapped[float] = mapped_column(Float, nullable=False)
+    image_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
 
     restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
 
@@ -206,6 +208,7 @@ class OrderItem(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="items")
+    dish: Mapped[Dish] = relationship()
 
 
 class ChatMessage(Base):

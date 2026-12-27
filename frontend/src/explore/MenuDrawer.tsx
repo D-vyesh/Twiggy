@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Ban, Clock, Lock, MapPin, Plus, Search, ShieldCheck, Star } from "lucide-react";
+import { AlertTriangle, Ban, Clock, Lock, MapPin, Plus, Search, ShieldCheck, Star, ZoomIn } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { fetchMenu } from "../lib/api";
 import { cn } from "../lib/cn";
-import { cuisineVisual, formatINR, priceBand } from "../lib/format";
+import { formatINR, priceBand } from "../lib/format";
 import { allergenLabel, type Dish, type Menu } from "../lib/types";
 import { EmptyState, Skeleton } from "../components/ui/Feedback";
 import { Input } from "../components/ui/Field";
-import { Rating, SpiceMeter, VegMark } from "../components/ui/Food";
-import { CloseButton, Drawer } from "../components/ui/Modal";
+import { DishImage, Rating, SpiceMeter, VegMark } from "../components/ui/Food";
+import { CloseButton, Drawer, Modal } from "../components/ui/Modal";
 import { QuantityStepper } from "../components/ui/Stepper";
 
 function blockReason(dish: Dish): string | null {
@@ -31,6 +31,7 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [safeOnly, setSafeOnly] = useState(false);
+  const [zoomedDish, setZoomedDish] = useState<Dish | null>(null);
 
   useEffect(() => {
     if (!restaurantId || !token) return;
@@ -39,6 +40,7 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
     setError(null);
     setMenu(null);
     setQuery("");
+    setZoomedDish(null);
     fetchMenu(token, restaurantId)
       .then((m) => active && setMenu(m))
       .catch((err: unknown) => active && setError(err instanceof Error ? err.message : "Could not load menu"))
@@ -58,16 +60,27 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
 
   const blockedCount = menu ? menu.dishes.filter((d) => !d.safe_for_user).length : 0;
   const r = menu?.restaurant;
-  const visual = r ? cuisineVisual(r.cuisine) : null;
+  const headerCoverSrc =
+    menu?.dishes.find((d) => d.safe_for_user && d.image_url)?.image_url || r?.image_url;
 
   return (
+    <>
     <Drawer open={restaurantId !== null} onClose={onClose} labelledBy="menu-title" className="sm:max-w-xl">
       {/* Header */}
-      <div className={cn("relative shrink-0 overflow-hidden bg-gradient-to-br px-6 pb-5 pt-5 text-white", visual?.gradient ?? "from-stone-300 to-stone-400")}>
-        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
-        <span className="pointer-events-none absolute -right-2 -top-2 text-[96px] leading-none opacity-90 drop-shadow-xl">{visual?.emoji ?? "🍽️"}</span>
-        <CloseButton onClick={onClose} className="absolute right-3 top-3 z-10 bg-black/25 text-white backdrop-blur hover:bg-black/40 hover:text-white" label="Close menu" />
-        <div className="relative pt-10">
+      <div className="relative shrink-0 overflow-hidden bg-stone-900 px-6 pb-5 pt-5 text-white">
+        {r && (
+          <DishImage
+            src={headerCoverSrc}
+            alt={r.name}
+            cuisine={r.cuisine}
+            priority
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            emojiClassName="text-[96px] opacity-80"
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/45 to-black/25" />
+        <CloseButton onClick={onClose} className="absolute right-3 top-3 z-10 bg-black/35 text-white backdrop-blur hover:bg-black/55 hover:text-white" label="Close menu" />
+        <div className="relative pt-14">
           {r ? (
             <>
               <h2 id="menu-title" className="pr-16 text-2xl font-extrabold drop-shadow">{r.name}</h2>
@@ -166,7 +179,7 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
               const isPending = Boolean(pending[dish.id]);
               const disabled = Boolean(reason) || !r?.is_open;
               return (
-                <li key={dish.id} className={cn("flex items-start gap-3 rounded-2xl px-3 py-3.5 transition", !reason && "hover:bg-stone-50 dark:hover:bg-white/[0.03]", reason && "opacity-60")}>
+                <li key={dish.id} className={cn("flex items-start gap-3.5 rounded-2xl px-3 py-3.5 transition", !reason && "hover:bg-stone-50 dark:hover:bg-white/[0.03]", reason && "opacity-65")}>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <VegMark type={dish.veg_type} />
@@ -208,7 +221,25 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
                       </p>
                     )}
                   </div>
-                  <div className="shrink-0 pt-0.5">
+                  <div className="flex shrink-0 flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setZoomedDish(dish)}
+                      aria-label={`View photo of ${dish.name}`}
+                      className="group/img relative h-20 w-24 overflow-hidden rounded-2xl ring-1 ring-stone-200/80 shadow-xs transition hover:ring-brand-400 dark:ring-white/10"
+                    >
+                      <DishImage
+                        src={dish.image_url}
+                        alt={dish.name}
+                        cuisine={r?.cuisine}
+                        className={cn("h-full w-full", reason && "grayscale-[45%]")}
+                        imgClassName="transition-transform duration-300 group-hover/img:scale-105"
+                        emojiClassName="text-2xl"
+                      />
+                      <span className="pointer-events-none absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover/img:opacity-100">
+                        <ZoomIn className="h-3 w-3" />
+                      </span>
+                    </button>
                     {qty > 0 && !disabled ? (
                       <QuantityStepper quantity={qty} loading={isPending} onChange={(n) => setQuantity(dish.id, n)} size="sm" />
                     ) : (
@@ -217,7 +248,7 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
                         disabled={disabled || isPending}
                         onClick={() => add(dish.id, dish.name)}
                         className={cn(
-                          "inline-flex h-8 items-center gap-1 rounded-xl border px-3.5 text-xs font-extrabold uppercase tracking-wide transition-all",
+                          "inline-flex h-8 w-24 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-extrabold uppercase tracking-wide transition-all",
                           disabled
                             ? "cursor-not-allowed border-stone-200 bg-stone-50 text-stone-400 dark:border-white/10 dark:bg-white/[0.03]"
                             : "border-brand-200 bg-white text-brand-600 shadow-[0_4px_12px_-6px_rgba(234,88,12,0.45)] hover:-translate-y-0.5 hover:bg-brand-50 dark:border-brand-500/30 dark:bg-night-700 dark:text-brand-300"
@@ -241,5 +272,61 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
         )}
       </div>
     </Drawer>
+
+    <Modal
+      open={zoomedDish !== null}
+      onClose={() => setZoomedDish(null)}
+      labelledBy="dish-photo-preview-title"
+      className="sm:max-w-md overflow-hidden p-0"
+    >
+      {zoomedDish && (
+        <div>
+          <div className="relative aspect-[4/3] w-full bg-stone-900">
+            <DishImage
+              src={zoomedDish.image_url}
+              alt={zoomedDish.name}
+              cuisine={r?.cuisine}
+              priority
+              className="h-full w-full"
+              emojiClassName="text-6xl"
+            />
+            <CloseButton
+              onClick={() => setZoomedDish(null)}
+              className="absolute right-3 top-3 bg-black/45 text-white backdrop-blur hover:bg-black/65 hover:text-white"
+              label="Close dish photo"
+            />
+          </div>
+          <div className="space-y-2 p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <VegMark type={zoomedDish.veg_type} />
+                <h3 id="dish-photo-preview-title" className="text-base font-extrabold text-stone-900 dark:text-white">
+                  {zoomedDish.name}
+                </h3>
+              </div>
+              <span className="text-base font-extrabold tabular-nums text-stone-900 dark:text-white">
+                {formatINR(zoomedDish.price)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500 dark:text-stone-400">
+              <Rating value={zoomedDish.rating} />
+              <SpiceMeter level={zoomedDish.spice_level} />
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3" /> ~{zoomedDish.eta_minutes} min
+              </span>
+              {zoomedDish.jain_friendly && (
+                <span className="font-semibold text-teal-600 dark:text-teal-400">Jain ✓</span>
+              )}
+            </div>
+            {r && (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                From <strong className="text-stone-800 dark:text-stone-200">{r.name}</strong> · {r.cuisine}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+    </>
   );
 }

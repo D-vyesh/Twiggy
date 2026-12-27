@@ -20,6 +20,7 @@ import { formatClock, formatINR, formatRelativeTime, STATUS_LABELS } from "../li
 import { CANCELLABLE_STAGES, ORDER_STAGES, type Order, type OrderStatus } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { DishImage } from "../components/ui/Food";
 
 const STAGE_ICONS: Record<OrderStatus, ReactNode> = {
   PLACED: <Receipt className="h-4 w-4" />,
@@ -184,7 +185,10 @@ export function OrderTimelineCard({
             {formatINR(order.total_amount)}
           </div>
           <div className="text-[11px] text-stone-500 dark:text-stone-400">
-            {order.items.reduce((acc, i) => acc + i.quantity, 0)} items
+            {(() => {
+              const count = order.items.reduce((acc, i) => acc + i.quantity, 0);
+              return `${count} ${count === 1 ? "item" : "items"}`;
+            })()}
           </div>
         </div>
       </div>
@@ -324,11 +328,18 @@ export function OrderTimelineCard({
               <span
                 key={item.dish_id}
                 className={cn(
-                  "rounded-lg bg-stone-100 px-2.5 py-1 font-medium text-stone-700 dark:bg-white/[0.05] dark:text-stone-300",
+                  "inline-flex items-center gap-1.5 rounded-lg bg-stone-100 py-1 pl-1 pr-2.5 font-medium text-stone-700 dark:bg-white/[0.05] dark:text-stone-300",
                   isCancelled && "line-through"
                 )}
               >
-                {item.dish_name} <strong className="text-stone-900 dark:text-white">×{item.quantity}</strong>
+                <DishImage
+                  src={item.image_url}
+                  alt={item.dish_name}
+                  className="h-5 w-5 shrink-0 rounded-md ring-1 ring-black/5 dark:ring-white/10"
+                  emojiClassName="text-[10px]"
+                />
+                <span>{item.dish_name}</span>
+                <strong className="text-stone-900 dark:text-white">×{item.quantity}</strong>
               </span>
             ))}
           </div>

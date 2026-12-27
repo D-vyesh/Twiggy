@@ -107,6 +107,7 @@ class UsualDishOut(BaseModel):
     total_quantity: int
     safe_for_user: bool
     safety_note: str | None = None
+    image_url: str = ""
 
 
 class UserPreferencesOut(BaseModel):

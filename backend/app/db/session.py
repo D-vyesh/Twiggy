@@ -6,6 +6,7 @@ import ssl
 from collections.abc import AsyncIterator
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -70,11 +71,28 @@ def get_session_factory(database_url: str | None = None) -> async_sessionmaker[A
     return _session_factory
 
 
+def _ensure_additive_columns(sync_conn) -> None:
+    """Idempotently add additive columns to pre-existing SQLite/PostgreSQL tables."""
+    inspector = inspect(sync_conn)
+    existing_tables = set(inspector.get_table_names())
+    for table_name in ("restaurants", "dishes"):
+        if table_name not in existing_tables:
+            continue
+        cols = {col["name"] for col in inspector.get_columns(table_name)}
+        if "image_url" not in cols:
+            sync_conn.execute(
+                text(
+                    f"ALTER TABLE {table_name} ADD COLUMN image_url VARCHAR(500) NOT NULL DEFAULT ''"
+                )
+            )
+
+
 async def init_db(database_url: str | None = None) -> None:
-    """Create all ORM tables if they do not already exist."""
+    """Create all ORM tables if they do not already exist and ensure additive columns."""
     engine = get_engine(database_url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_additive_columns)
 
 
 async def dispose_db() -> None:

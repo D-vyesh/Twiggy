@@ -1,4 +1,4 @@
-import { Clock, IndianRupee, Leaf, Search, ShieldCheck, Star, Store, X } from "lucide-react";
+import { Clock, Flame, IndianRupee, Leaf, Search, ShieldCheck, Sparkles, Star, Store, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { cuisineVisual } from "../lib/format";
@@ -10,6 +10,8 @@ export interface ExploreFilterState {
   city: string;
   cuisine: string | null;
   vegOnly: boolean;
+  jainOnly: boolean;
+  spicyOnly: boolean;
   topRated: boolean;
   fast: boolean;
   budget: boolean;
@@ -122,6 +124,12 @@ export function FilterBar({ value, onChange }: FilterBarProps) {
         </TogglePill>
         <TogglePill active={value.vegOnly} onClick={() => set("vegOnly", !value.vegOnly)} icon={<Leaf className="h-3.5 w-3.5" />}>
           Pure veg
+        </TogglePill>
+        <TogglePill active={value.jainOnly} onClick={() => set("jainOnly", !value.jainOnly)} icon={<Sparkles className="h-3.5 w-3.5" />}>
+          Jain
+        </TogglePill>
+        <TogglePill active={value.spicyOnly} onClick={() => set("spicyOnly", !value.spicyOnly)} icon={<Flame className="h-3.5 w-3.5" />}>
+          Spicy
         </TogglePill>
         <TogglePill active={value.topRated} onClick={() => set("topRated", !value.topRated)} icon={<Star className="h-3.5 w-3.5" />}>
           Rating 4.0+

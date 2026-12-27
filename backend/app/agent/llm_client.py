@@ -62,6 +62,7 @@ class LLMStepComplete:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    finish_reason: str | None = None
 
 
 LLMStreamItem = LLMTextDelta | LLMStepComplete
@@ -178,6 +179,7 @@ class OpenAICompatibleLLMClient:
         prompt_tokens = 0
         completion_tokens = 0
         total_tokens = 0
+        finish_reason: str | None = None
 
         for stream_attempt in range(2):
             client = self._get_client()
@@ -258,6 +260,7 @@ class OpenAICompatibleLLMClient:
             prompt_tokens = 0
             completion_tokens = 0
             total_tokens = 0
+            finish_reason = None
 
             try:
                 async for chunk in stream:
@@ -272,6 +275,10 @@ class OpenAICompatibleLLMClient:
                     choices = getattr(chunk, "choices", None) or []
                     if not choices:
                         continue
+
+                    chunk_finish = getattr(choices[0], "finish_reason", None)
+                    if chunk_finish:
+                        finish_reason = str(chunk_finish)
 
                     delta = choices[0].delta
                     if delta is None:
@@ -351,4 +358,5 @@ class OpenAICompatibleLLMClient:
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
+            finish_reason=finish_reason,
         )

@@ -5,7 +5,7 @@ interface FormattedMessageProps {
 }
 
 function renderInline(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return parts.map((segment, idx) => {
     if (segment.startsWith("**") && segment.endsWith("**") && segment.length > 4) {
       return (
@@ -22,6 +22,13 @@ function renderInline(text: string): ReactNode[] {
         >
           {segment.slice(1, -1)}
         </code>
+      );
+    }
+    if (segment.startsWith("*") && segment.endsWith("*") && segment.length > 2) {
+      return (
+        <em key={idx} className="italic text-stone-700 dark:text-stone-300">
+          {segment.slice(1, -1)}
+        </em>
       );
     }
     return <span key={idx}>{segment}</span>;

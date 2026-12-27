@@ -162,6 +162,7 @@ async def get_user_preferences(db: AsyncSession, user: User) -> UserPreferencesO
             total_quantity=ds.total_quantity,
             safe_for_user=safe_for_user,
             safety_note="; ".join(notes) if notes else None,
+            image_url=dish_obj.image_url or "",
         )
         sort_key = (
             rest_obj.city.strip().lower() != user_city_lower,

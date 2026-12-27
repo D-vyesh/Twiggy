@@ -5,7 +5,7 @@ import { formatINR } from "../lib/format";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { EmptyState, Skeleton } from "../components/ui/Feedback";
-import { VegMark } from "../components/ui/Food";
+import { DishImage, VegMark } from "../components/ui/Food";
 import { QuantityStepper } from "../components/ui/Stepper";
 
 interface CartPanelProps {
@@ -105,6 +105,12 @@ export function CartPanel({ onCheckout, onBrowse, embedded = false }: CartPanelP
           >
             {cart.items.map((item) => (
               <li key={item.dish_id} className="flex items-center justify-between gap-2.5 py-2.5">
+                <DishImage
+                  src={item.image_url}
+                  alt={item.dish_name}
+                  className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-stone-200/70 dark:ring-white/10"
+                  emojiClassName="text-base"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <VegMark type={item.veg_type} className="h-3.5 w-3.5 [&>span]:h-1.5 [&>span]:w-1.5" />

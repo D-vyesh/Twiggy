@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import type { AuthMode } from "../components/AuthModal";
 import { Button } from "../components/ui/Button";
-import { Logo, Rating, SpiceMeter, VegMark } from "../components/ui/Food";
+import { DishImage, Logo, Rating, SpiceMeter, VegMark } from "../components/ui/Food";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 import { cn } from "../lib/cn";
 import { CITIES, type HealthStatus } from "../lib/types";
@@ -184,11 +184,18 @@ export function Landing({ health, onAuth }: LandingProps) {
               <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-stone-200/70 bg-white px-4 py-3 text-sm text-stone-700 shadow-sm dark:border-white/[0.06] dark:bg-night-700 dark:text-stone-200">
                 Found a match at <strong className="text-stone-900 dark:text-white">Spice Route Kitchen</strong>, 26 min away. Peanut-free and veg ✅
                 <div className="mt-3 flex items-center gap-3 rounded-xl bg-stone-50 p-2.5 dark:bg-white/[0.04]">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-gradient-to-br from-orange-300 via-red-400 to-rose-600 text-xl">🍲</span>
+                  <DishImage
+                    src="/images/dishes/kadai-paneer.webp"
+                    alt="Kadai Paneer"
+                    cuisine="North Indian"
+                    priority
+                    className="h-12 w-14 shrink-0 rounded-lg ring-1 ring-black/5 dark:ring-white/10"
+                    emojiClassName="text-xl"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <VegMark type="veg" />
-                      <p className="truncate text-[13px] font-semibold text-stone-900 dark:text-white">Paneer Chettinad</p>
+                      <p className="truncate text-[13px] font-semibold text-stone-900 dark:text-white">Kadai Paneer</p>
                     </div>
                     <div className="mt-1 flex items-center gap-2">
                       <SpiceMeter level={4} />

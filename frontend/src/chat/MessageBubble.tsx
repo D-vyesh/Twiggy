@@ -14,7 +14,7 @@ import {
 import { FormattedMessage } from "../components/FormattedMessage";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
-import { Avatar, VegMark } from "../components/ui/Food";
+import { Avatar, DishImage, VegMark } from "../components/ui/Food";
 import { cn } from "../lib/cn";
 import { formatClock, formatINR } from "../lib/format";
 import type { ChatMessageItem, Order, OrderPreview } from "../lib/types";
@@ -49,6 +49,12 @@ function InlineOrderPreview({ preview, isActive, disabled, onConfirm, onEdit }: 
           {preview.items.map((item) => (
             <div key={item.dish_id} className="flex items-center justify-between gap-2 py-1.5">
               <div className="flex min-w-0 items-center gap-2">
+                <DishImage
+                  src={item.image_url}
+                  alt={item.dish_name}
+                  className="h-9 w-9 shrink-0 rounded-lg ring-1 ring-stone-200/70 dark:ring-white/10"
+                  emojiClassName="text-sm"
+                />
                 <VegMark type={item.veg_type} className="h-3.5 w-3.5 [&>span]:h-1.5 [&>span]:w-1.5" />
                 <span className="truncate font-semibold text-stone-900 dark:text-white">
                   {item.quantity} × {item.dish_name}
@@ -106,14 +112,16 @@ function InlineOrderPreview({ preview, isActive, disabled, onConfirm, onEdit }: 
                 ? `Yes, confirm ${formatINR(preview.total_amount)} order`
                 : `Yes, place order (${formatINR(preview.total_amount)})`}
             </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => onEdit("Make it two")}
-            >
-              Make it two
-            </Button>
+            {preview.items.some((item) => item.quantity < 2) && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => onEdit("Make it two")}
+              >
+                Make it two
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -800,3 +800,45 @@ async def test_http_order_lifecycle_all_stages_and_cancellations(
     async with factory() as session:
         synced = await session.get(Order, oid_ofd)
         assert synced is not None and synced.status == "OUT_FOR_DELIVERY"
+
+
+@pytest.mark.asyncio
+async def test_cross_city_menu_and_cart_eta_uses_target_city_centroid(
+    client: AsyncClient,
+) -> None:
+    """Switching city in Explore/MCP should keep realistic local ETA across search, menu, and cart."""
+    token = (
+        await client.post(
+            "/api/eval/token",
+            json={"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 1000},
+        )
+    ).json()["token"]
+
+    mumbai_rests = (
+        await client.get(
+            "/api/restaurants",
+            headers=_headers(token),
+            params={"city": "Mumbai", "limit": 5},
+        )
+    ).json()
+    assert len(mumbai_rests) > 0
+    rest = mumbai_rests[0]
+
+    menu = (
+        await client.get(f"/api/restaurants/{rest['id']}/menu", headers=_headers(token))
+    ).json()
+    assert menu["restaurant"]["distance_km"] == rest["distance_km"]
+    assert menu["restaurant"]["travel_minutes"] == rest["travel_minutes"]
+    assert menu["restaurant"]["distance_km"] < 25.0
+    assert menu["restaurant"]["estimated_eta_minutes"] < 90
+
+    dish = menu["dishes"][0]
+    cart = (
+        await client.post(
+            "/api/cart/items",
+            headers=_headers(token),
+            json={"dish_id": dish["id"], "quantity": 1},
+        )
+    ).json()
+    assert cart["estimated_eta_minutes"] == dish["eta_minutes"]
+    assert cart["estimated_eta_minutes"] < 90

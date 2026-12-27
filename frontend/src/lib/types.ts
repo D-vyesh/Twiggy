@@ -119,6 +119,7 @@ export interface Dish {
   price: number;
   prep_minutes: number;
   rating: number;
+  image_url?: string;
   eta_minutes: number;
   diet_compatible: boolean;
   allergen_conflicts: string[];
@@ -137,6 +138,7 @@ export interface Restaurant {
   open_hours: string;
   is_open: boolean;
   price_band: number;
+  image_url?: string;
   distance_km: number;
   travel_minutes: number;
   estimated_eta_minutes: number;
@@ -154,9 +156,11 @@ export interface RestaurantFilters {
   query?: string;
   cuisine?: string;
   veg_only?: boolean;
+  jain_only?: boolean;
   max_price?: number;
   min_rating?: number;
   max_eta_minutes?: number;
+  min_spice_level?: number;
   include_closed?: boolean;
   safe_only?: boolean;
   limit?: number;
@@ -174,6 +178,7 @@ export interface CartItem {
   quantity: number;
   line_total: number;
   prep_minutes: number;
+  image_url?: string;
 }
 
 export interface Cart {
@@ -230,6 +235,7 @@ export interface OrderItem {
   unit_price: number;
   quantity: number;
   line_total: number;
+  image_url?: string;
 }
 
 export interface Order {
@@ -333,6 +339,7 @@ export interface UsualDish {
   total_quantity: number;
   safe_for_user: boolean;
   safety_note: string | null;
+  image_url?: string;
 }
 
 export interface UserPreferences {
@@ -371,6 +378,7 @@ export interface SuggestedDish {
   eta_minutes: number;
   rating: number;
   reason_tag: string;
+  image_url?: string;
 }
 
 export interface ContextualSuggestions {
@@ -417,6 +425,7 @@ export interface GroupItem {
   added_by_name: string;
   is_safe: boolean;
   conflict_reason: string | null;
+  image_url?: string;
 }
 
 export interface GroupOrder {
@@ -432,6 +441,7 @@ export interface GroupOrder {
   restaurant_city: string;
   restaurant_cuisine: string;
   restaurant_is_open: boolean;
+  restaurant_image_url?: string;
   delivery_address: string;
   merged_diet: DietType;
   merged_allergens: string[];

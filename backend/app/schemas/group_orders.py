@@ -59,6 +59,7 @@ class GroupItemOut(BaseModel):
     added_by_name: str
     is_safe: bool = True
     conflict_reason: str | None = None
+    image_url: str = ""
 
 
 class GroupOrderOut(BaseModel):
@@ -74,6 +75,7 @@ class GroupOrderOut(BaseModel):
     restaurant_city: str
     restaurant_cuisine: str
     restaurant_is_open: bool
+    restaurant_image_url: str = ""
     delivery_address: str
     merged_diet: str
     merged_allergens: list[str] = Field(default_factory=list)

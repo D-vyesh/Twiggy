@@ -17,7 +17,7 @@ from starlette.routing import Route
 
 from app.agent import GenieAgent
 from app.api import auth, cart, catalog, chat, eval_auth, group_orders, orders, suggestions
-from app.config import get_settings
+from app.config import REPO_ROOT, get_settings
 from app.db.models import Dish, Restaurant
 from app.db.seed import seed_database
 from app.db.session import dispose_db, get_db, get_session_factory, init_db
@@ -44,7 +44,21 @@ def create_app() -> FastAPI:
             factory = get_session_factory()
             async with factory() as session:
                 rest_count = await session.scalar(select(func.count()).select_from(Restaurant)) or 0
-                if rest_count < 120:
+                missing_dish_imgs = (
+                    await session.scalar(
+                        select(func.count()).select_from(Dish).where(Dish.image_url == "")
+                    )
+                    or 0
+                )
+                missing_rest_imgs = (
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(Restaurant)
+                        .where(Restaurant.image_url == "")
+                    )
+                    or 0
+                )
+                if rest_count < 120 or missing_dish_imgs > 0 or missing_rest_imgs > 0:
                     try:
                         await seed_database(session)
                     except IntegrityError:
@@ -117,8 +131,16 @@ def create_app() -> FastAPI:
     app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app, include_in_schema=False))
     app.router.routes.append(Route("/mcp/", endpoint=mcp_asgi_app, include_in_schema=False))
 
-    # Serve built React SPA on the same origin when present (production Cloud Run / Docker)
+    # Serve curated dish & restaurant images directly from /images (prod dist or local dev public)
     frontend_dist = settings.frontend_dist_dir.resolve()
+    dist_images_dir = frontend_dist / "images"
+    dev_images_dir = (REPO_ROOT / "frontend" / "public" / "images").resolve()
+    if dist_images_dir.is_dir():
+        app.mount("/images", StaticFiles(directory=str(dist_images_dir)), name="dish-images")
+    elif dev_images_dir.is_dir():
+        app.mount("/images", StaticFiles(directory=str(dev_images_dir)), name="dish-images")
+
+    # Serve built React SPA on the same origin when present (production Cloud Run / Docker)
     index_html = frontend_dist / "index.html"
     if settings.serve_frontend and index_html.is_file():
         assets_dir = frontend_dist / "assets"

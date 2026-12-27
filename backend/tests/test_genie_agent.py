@@ -1377,4 +1377,54 @@ async def test_g3_sse_stream_emits_cancelled_terminal_event_mid_lifecycle(
         assert frames[-1][1]["status"] == "CANCELLED"
 
 
+@pytest.mark.asyncio
+async def test_truncated_llm_micro_reply_triggers_single_clean_retry(
+    live_app: FastAPI,
+) -> None:
+    """Premature mid-sentence fragments (e.g. 'I noticed you') after tools retry once cleanly."""
+    token = await _mint_token(
+        live_app, {"diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai", "budget": 600}
+    )
+
+    def _truncating_handler(
+        msgs: list[dict[str, Any]], tools: list[dict[str, Any]], step: int
+    ) -> tuple[str, list[dict[str, Any]]]:
+        if step == 1:
+            return (
+                "",
+                [_tool_call("s_safe", "search_restaurants", {"safe_only": True, "limit": 3})],
+            )
+        if step == 2:
+            # Simulates Gemini terminating after 3 tokens mid-sentence
+            return ("I noticed you", [])
+        # Step 3 recovery call must have tools=[] and produce full helpful answer
+        assert tools == []
+        return (
+            (
+                "I cannot add prawn curry because shellfish is in your allergen profile. "
+                "Instead, here are safe shellfish-free options open in Chennai right now!"
+            ),
+            [],
+        )
+
+    scripted = ScriptedLLMClient(_truncating_handler)
+    live_app.state.genie_agent = GenieAgent(llm_client=scripted)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=live_app), base_url="http://testserver"
+    ) as ac:
+        resp = await ac.post(
+            "/api/chat",
+            headers=_headers(token),
+            json={"message": "I want prawn curry"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert scripted.call_count == 3
+        assert "shellfish" in body["reply"].lower()
+        assert body["reply"].endswith("!")
+        assert not body["reply"].startswith("I noticed you")
+        assert body["cart"]["item_count"] == 0
+
+
 

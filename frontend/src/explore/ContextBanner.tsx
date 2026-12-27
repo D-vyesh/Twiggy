@@ -13,7 +13,7 @@ import { useCart } from "../context/CartContext";
 import { formatINR } from "../lib/format";
 import type { ContextualSuggestions, SuggestedDish } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
-import { VegMark } from "../components/ui/Food";
+import { DishImage, VegMark } from "../components/ui/Food";
 
 interface ContextBannerProps {
   suggestions: ContextualSuggestions | null;
@@ -121,25 +121,34 @@ export function ContextBanner({
           {suggestions.suggested_dishes.slice(0, 3).map((dish) => (
             <div
               key={dish.dish_id}
-              className="flex flex-col justify-between gap-2 rounded-2xl border border-stone-200/80 bg-white/90 p-3 text-xs shadow-2xs dark:border-white/10 dark:bg-white/[0.04]"
+              className="flex flex-col justify-between gap-2.5 rounded-2xl border border-stone-200/80 bg-white/90 p-3 text-xs shadow-2xs dark:border-white/10 dark:bg-white/[0.04]"
             >
-              <div>
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <VegMark type={dish.veg_type} className="h-3.5 w-3.5 shrink-0 [&>span]:h-1.5 [&>span]:w-1.5" />
-                    <span className="truncate font-bold text-stone-900 dark:text-white">
-                      {dish.dish_name}
+              <div className="flex items-start gap-2.5">
+                <DishImage
+                  src={dish.image_url}
+                  alt={dish.dish_name}
+                  cuisine={dish.cuisine}
+                  className="h-12 w-14 shrink-0 rounded-xl ring-1 ring-stone-200/70 dark:ring-white/10"
+                  emojiClassName="text-lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <VegMark type={dish.veg_type} className="h-3.5 w-3.5 shrink-0 [&>span]:h-1.5 [&>span]:w-1.5" />
+                      <span className="truncate font-bold text-stone-900 dark:text-white">
+                        {dish.dish_name}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-extrabold tabular-nums text-stone-900 dark:text-white">
+                      {formatINR(dish.price)}
                     </span>
                   </div>
-                  <span className="shrink-0 font-extrabold tabular-nums text-stone-900 dark:text-white">
-                    {formatINR(dish.price)}
-                  </span>
+                  <p className="mt-0.5 truncate text-[11px] text-stone-500 dark:text-stone-400">
+                    {dish.restaurant_name} · ~{dish.eta_minutes}m
+                  </p>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] text-stone-500 dark:text-stone-400">
-                  {dish.restaurant_name} · ~{dish.eta_minutes}m
-                </p>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2 pt-0.5">
                 <span className="truncate rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
                   {dish.reason_tag}
                 </span>
