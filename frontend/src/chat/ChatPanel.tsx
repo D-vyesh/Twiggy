@@ -455,6 +455,13 @@ export function ChatPanel({
           : "Order something spicy under ₹300 that arrives in 30 minutes",
     },
     {
+      badge: "Hinglish",
+      text:
+        user?.diet === "jain"
+          ? "Kuch halka Jain khana ₹300 ke andar jo 30 min mein aa jaye"
+          : "Kuch teekha ₹300 ke andar jo 30 min mein aa jaye",
+    },
+    {
       badge: "Clarifying question",
       text: "Something nice for dinner",
     },
