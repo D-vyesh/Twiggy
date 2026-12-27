@@ -23,6 +23,7 @@ import {
   streamChatTurn,
 } from "../lib/api";
 import { firstName, formatINR, timeOfDayGreeting } from "../lib/format";
+import { useVoice } from "../lib/useVoice";
 import {
   allergenLabel,
   DIET_LABELS,
@@ -116,9 +117,29 @@ export function ChatPanel({
   const [streaming, setStreaming] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [liveBannerExpanded, setLiveBannerExpanded] = useState(true);
+  const [voiceDraft, setVoiceDraft] = useState<{ id: number; text: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const lastTurnWasVoiceRef = useRef(false);
+  const sendMessageRef = useRef<(text: string, viaVoice?: boolean) => Promise<void>>(async () => {});
+  const voiceSpeakRef = useRef<(text: string, messageId?: string) => void>(() => {});
+  const voiceTtsEnabledRef = useRef(false);
+
+  const voice = useVoice({
+    onFinalTranscript: (transcript, shouldAutoSend) => {
+      if (shouldAutoSend) {
+        void sendMessageRef.current(transcript, true);
+      } else {
+        setVoiceDraft({ id: Date.now(), text: transcript });
+      }
+    },
+  });
+
+  useEffect(() => {
+    voiceSpeakRef.current = voice.speak;
+    voiceTtsEnabledRef.current = voice.ttsEnabled;
+  }, [voice.speak, voice.ttsEnabled]);
 
   const refreshSessions = useCallback(async () => {
     if (!token) {
@@ -182,10 +203,12 @@ export function ChatPanel({
   }, [streaming, token, cartSignature, previewSignature, activePreview]);
 
   const sendMessage = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, viaVoice = false) => {
       const text = rawText.trim();
       if (!text || streaming || !token) return;
 
+      lastTurnWasVoiceRef.current = viaVoice;
+      voice.stopSpeaking();
       setSessionsOpen(false);
 
       const nowIso = new Date().toISOString();
@@ -306,6 +329,9 @@ export function ChatPanel({
               if (turn.latest_order) {
                 onOrderUpdated(turn.latest_order);
               }
+              if (turn.reply && (voiceTtsEnabledRef.current || lastTurnWasVoiceRef.current)) {
+                voiceSpeakRef.current(turn.reply, turn.assistant_message_id);
+              }
               setMessages((prev) =>
                 prev.map((m) => {
                   if (m.id === tempUserId) {
@@ -375,8 +401,12 @@ export function ChatPanel({
         setStreaming(false);
       }
     },
-    [streaming, token, sessionId, replaceFromServer, onOrderUpdated, refreshSessions]
+    [streaming, token, sessionId, replaceFromServer, onOrderUpdated, refreshSessions, voice.stopSpeaking]
   );
+
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  }, [sendMessage]);
 
   // Execute external prompts triggered from sidebar (e.g. Reorder / Usual)
   useEffect(() => {
@@ -421,6 +451,8 @@ export function ChatPanel({
 
   const handleNewChat = () => {
     if (streaming) abortRef.current?.abort();
+    voice.stopListening();
+    voice.stopSpeaking();
     setSessionId(null);
     setMessages([]);
     setSessionsOpen(false);
@@ -486,7 +518,7 @@ export function ChatPanel({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-extrabold text-stone-900 dark:text-white">Genie Assistant</h1>
-              <Badge tone="brand">8 MCP Tools · SSE</Badge>
+              <Badge tone="brand">8 MCP Tools · SSE · Voice</Badge>
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
               Streaming replies, visible `/mcp` tool traces &amp; code guardrails
@@ -704,6 +736,10 @@ export function ChatPanel({
                     m.id === latestActivePreviewMsgId ? activePreview?.confirmation_id : null
                   }
                   streaming={streaming}
+                  ttsSupported={voice.ttsSupported}
+                  isSpeaking={voice.speaking && voice.speakingMessageId === m.id}
+                  onSpeak={(replyText, msgId) => voice.speak(replyText, msgId)}
+                  onStopSpeaking={voice.stopSpeaking}
                   onQuickPrompt={(p) => void sendMessage(p)}
                   onOrderUpdated={onOrderUpdated}
                   onCancelOrder={onCancelOrder}
@@ -719,9 +755,26 @@ export function ChatPanel({
       {/* Composer */}
       <div className="border-t border-stone-100 bg-stone-50/60 p-3.5 sm:p-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
         <Composer
-          onSend={(t) => void sendMessage(t)}
+          onSend={(t) => void sendMessage(t, false)}
           onStop={() => abortRef.current?.abort()}
           streaming={streaming}
+          draftAppend={voiceDraft}
+          onConsumeDraftAppend={() => setVoiceDraft(null)}
+          sttSupported={voice.sttSupported}
+          ttsSupported={voice.ttsSupported}
+          listening={voice.listening}
+          interimTranscript={voice.interimTranscript}
+          voiceError={voice.voiceError}
+          onClearVoiceError={voice.clearVoiceError}
+          voiceLang={voice.voiceLang}
+          onVoiceLangChange={voice.setVoiceLang}
+          autoSendVoice={voice.autoSendVoice}
+          onToggleAutoSendVoice={() => voice.setAutoSendVoice(!voice.autoSendVoice)}
+          ttsEnabled={voice.ttsEnabled}
+          onToggleTts={() => voice.setTtsEnabled(!voice.ttsEnabled)}
+          speaking={voice.speaking}
+          onStopSpeaking={voice.stopSpeaking}
+          onToggleListening={voice.toggleListening}
         />
       </div>
     </section>
