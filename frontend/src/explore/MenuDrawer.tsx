@@ -69,14 +69,16 @@ export function MenuDrawer({ restaurantId, onClose }: { restaurantId: string | n
       {/* Header */}
       <div className="relative shrink-0 overflow-hidden bg-stone-900 px-6 pb-5 pt-5 text-white">
         {r && (
-          <DishImage
-            src={headerCoverSrc}
-            alt={r.name}
-            cuisine={r.cuisine}
-            priority
-            className="pointer-events-none absolute inset-0 h-full w-full"
-            emojiClassName="text-[96px] opacity-80"
-          />
+          <div className="pointer-events-none absolute inset-0">
+            <DishImage
+              src={headerCoverSrc}
+              alt={r.name}
+              cuisine={r.cuisine}
+              priority
+              className="h-full w-full"
+              emojiClassName="text-[96px] opacity-80"
+            />
+          </div>
         )}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/45 to-black/25" />
         <CloseButton onClick={onClose} className="absolute right-3 top-3 z-10 bg-black/35 text-white backdrop-blur hover:bg-black/55 hover:text-white" label="Close menu" />

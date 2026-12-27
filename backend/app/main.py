@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
+
+# Ensure .webp serves as image/webp even on Windows systems missing the registry entry
+mimetypes.add_type("image/webp", ".webp")
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
