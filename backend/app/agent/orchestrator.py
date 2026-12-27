@@ -38,6 +38,7 @@ from app.schemas.commerce import CartOut, OrderOut, OrderPreviewOut
 from app.services import cart_service, order_service
 from app.services.auth_service import ensure_utc
 from app.services.cart_service import compute_cart_hash, fetch_user_cart_rows, serialize_cart
+from app.services.context_service import get_prompt_weather_context
 from app.services.errors import DomainError, NotFoundError
 from app.services.preference_service import get_user_preferences
 
@@ -349,6 +350,10 @@ class GenieAgent:
         pre_turn_conf, active_preview = await get_active_order_preview(db, user)
         pre_turn_conf_id = pre_turn_conf.id if pre_turn_conf is not None else None
         preferences = await get_user_preferences(db, user)
+        try:
+            weather_context = await get_prompt_weather_context(user)
+        except (OSError, ValueError, RuntimeError):
+            weather_context = None
 
         user_msg = ChatMessage(
             user_id=user.id,
@@ -372,6 +377,7 @@ class GenieAgent:
             cart=initial_cart,
             active_confirmation=pre_turn_conf,
             preferences=preferences,
+            weather_context=weather_context,
         )
         llm_messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},

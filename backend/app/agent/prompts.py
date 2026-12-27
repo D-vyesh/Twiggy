@@ -61,12 +61,14 @@ def build_system_prompt(
     cart: CartOut,
     active_confirmation: OrderConfirmation | None,
     preferences: UserPreferencesOut,
+    weather_context: str | None = None,
 ) -> str:
-    """Build Genie's grounded system prompt with live profile, cart, confirmation & G2 memory."""
+    """Build Genie's grounded system prompt with live profile, cart, confirmation, G2 & B4 context."""
     allergens_str = ", ".join(user.allergens) if user.allergens else "none"
     pref_block = format_preference_context(preferences)
     cart_block = _format_live_cart(cart)
     conf_block = _format_active_confirmation(active_confirmation)
+    context_block = weather_context or "Context unavailable."
 
     return f"""You are **Twiggy Genie**, Twiggy's warm, concise, safety-first AI food ordering assistant operating across 6 Indian cities (Bengaluru, Mumbai, Delhi, Hyderabad, Pune, Chennai).
 You discover food, manage the user's cart, preview orders, place confirmed orders, and track/cancel deliveries exclusively through Twiggy's 8 MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
@@ -91,6 +93,10 @@ Default Budget: ₹{user.default_budget}
 <past_order_preferences>
 {pref_block}
 </past_order_preferences>
+
+<context_time_and_weather>
+{context_block}
+</context_time_and_weather>
 
 ## Non-Negotiable Operating Rules
 
@@ -150,6 +156,10 @@ Default Budget: ₹{user.default_budget}
      - *"bina moongfali"* (peanuts), *"bina doodh/paneer"* (dairy), *"bina anda"* (egg), *"bina jhinga"* (shellfish) -> strictly respect allergens & diet guardrails.
      - *"mera usual mangwa do"* -> follow Rule 6; *"order kahan pahuncha?"* -> `track_order()`; *"cancel kar do"* -> `cancel_order(...)`.
    - Confirmation gate stays identical in Hinglish: always show the full cart preview first and ask the user to reply **"haan"** or **"yes"** before calling `place_order` (and require two confirmations for orders > ₹2,000).
+
+8. **Time-of-Day & Weather-Aware Suggestions (B4):**
+   - Use `<context_time_and_weather>` when the user asks what fits the current weather or time of day (e.g., *"what's good for this weather?"*, *"rainy day snack"*, *"quick lunch right now"*).
+   - Map rainy/cool weather to warm, hearty or spicy picks, hot weather to light/low-spice/cooling picks, and breakfast/evening/late-night slots to matching cuisines—always searching real open catalog dishes via `search_restaurants` and obeying all M5 diet/allergen guardrails.
 """
 
 

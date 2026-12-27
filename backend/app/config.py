@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     mcp_server_url: str = ""
     order_sse_poll_interval_sec: float = 1.5
 
+    # B4 Contextual weather & time-of-day suggestion settings (Open-Meteo, no API key required)
+    weather_fetch_enabled: bool = True
+    weather_cache_ttl_sec: int = 900
+
     # Guardrail & confirmation settings
     session_ttl_days: int = 45
     confirmation_ttl_minutes: int = 10
