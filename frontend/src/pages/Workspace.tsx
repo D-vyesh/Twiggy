@@ -96,9 +96,10 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
     void loadOrders(false);
   }, [loadOrders]);
 
-  const hasActiveOrder = orders.some(
+  const activeOrders = orders.filter(
     (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
   );
+  const hasActiveOrder = activeOrders.length > 0;
 
   // Fallback 8s poll alongside live SSE streams
   useEffect(() => {
@@ -182,6 +183,7 @@ export function Workspace({ health, healthError, onOpenProfile }: WorkspaceProps
             <ChatPanel
               health={health}
               preferences={preferences}
+              activeOrders={activeOrders}
               queuedPrompt={queuedPrompt}
               onConsumeQueuedPrompt={clearQueuedPrompt}
               onGoExplore={() => setTab("explore")}

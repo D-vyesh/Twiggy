@@ -1229,3 +1229,152 @@ async def test_post_place_order_llm_disconnect_returns_fallback_confirmation_not
         assert body2["active_preview"] is None
 
 
+@pytest.mark.asyncio
+async def test_g2_new_session_orders_usual_and_blocks_after_profile_change(
+    live_app: FastAPI, seeded_db: str
+) -> None:
+    """G2 end-to-end: past order feeds <past_order_preferences> in a new chat & re-validates safety."""
+    token = await _mint_token(
+        live_app, {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 1000}
+    )
+
+    factory = get_session_factory(seeded_db)
+    async with factory() as session:
+        peanut_dish = next(
+            d
+            for d in (
+                await session.scalars(
+                    select(Dish)
+                    .join(Restaurant)
+                    .where(Restaurant.city == "Bengaluru", Restaurant.is_open.is_(True))
+                )
+            ).all()
+            if "peanut" in (d.allergens or [])
+        )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=live_app), base_url="http://testserver"
+    ) as ac:
+        # Place an initial order so preference memory is populated
+        await ac.post(
+            "/api/cart/items",
+            headers=_headers(token),
+            json={"dish_id": peanut_dish.id, "quantity": 1},
+        )
+        prev = (await ac.post("/api/orders/preview", headers=_headers(token))).json()
+        await ac.post(
+            "/api/orders",
+            headers=_headers(token),
+            json={"confirmation_id": prev["confirmation_id"]},
+        )
+
+        # Start a brand-new chat session and ask for "my usual"
+        def _order_usual_handler(
+            msgs: list[dict[str, Any]], _tools: list[dict[str, Any]], step: int
+        ) -> tuple[str, list[dict[str, Any]]]:
+            if step == 1:
+                return (
+                    "",
+                    [_tool_call("u_add", "add_to_cart", {"dish_id": peanut_dish.id, "quantity": 1})],
+                )
+            if step == 2:
+                return ("", [_tool_call("u_prev", "preview_order", {})])
+            return (f"Previewed your usual {peanut_dish.name}! Reply yes to place.", [])
+
+        scripted_ok = ScriptedLLMClient(_order_usual_handler)
+        live_app.state.genie_agent = GenieAgent(llm_client=scripted_ok)
+
+        res1 = await ac.post(
+            "/api/chat",
+            headers=_headers(token),
+            json={"message": "Order my usual"},
+        )
+        assert res1.status_code == 200
+        sys_prompt_1 = scripted_ok.recorded_messages[0][0]["content"]
+        assert peanut_dish.id in sys_prompt_1
+        assert "SAFE & OPEN" in sys_prompt_1
+        assert res1.json()["active_preview"] is not None
+
+        # Clear cart and add peanut allergy to profile -> new chat sees UNAVAILABLE/BLOCKED
+        await ac.delete("/api/cart", headers=_headers(token))
+        await ac.patch(
+            "/api/profile",
+            headers=_headers(token),
+            json={"allergens": ["peanut"]},
+        )
+
+        def _blocked_usual_handler(
+            msgs: list[dict[str, Any]], _tools: list[dict[str, Any]], step: int
+        ) -> tuple[str, list[dict[str, Any]]]:
+            if step == 1:
+                return (
+                    "",
+                    [_tool_call("u_bad", "add_to_cart", {"dish_id": peanut_dish.id, "quantity": 1})],
+                )
+            return ("Your usual contains peanut which conflicts with your allergy.", [])
+
+        scripted_blocked = ScriptedLLMClient(_blocked_usual_handler)
+        live_app.state.genie_agent = GenieAgent(llm_client=scripted_blocked)
+
+        res2 = await ac.post(
+            "/api/chat",
+            headers=_headers(token),
+            json={"message": "Order my usual"},
+        )
+        assert res2.status_code == 200
+        sys_prompt_2 = scripted_blocked.recorded_messages[0][0]["content"]
+        assert "UNAVAILABLE/BLOCKED" in sys_prompt_2
+        assert res2.json()["tool_calls"][0]["is_error"] is True
+        assert res2.json()["tool_calls"][0]["error_code"] == "ALLERGEN_CONFLICT"
+        assert res2.json()["cart"]["item_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_g3_sse_stream_emits_cancelled_terminal_event_mid_lifecycle(
+    live_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G3 live SSE stream pushes CANCELLED + order_terminal when an active order is cancelled."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "order_sse_poll_interval_sec", 0.05)
+
+    token = await _mint_token(
+        live_app, {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 1000}
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=live_app), base_url="http://testserver"
+    ) as ac:
+        await ac.post(
+            "/api/cart/items",
+            headers=_headers(token),
+            json={"dish_id": "D0001", "quantity": 1},
+        )
+        preview = (await ac.post("/api/orders/preview", headers=_headers(token))).json()
+        placed = (
+            await ac.post(
+                "/api/orders",
+                headers=_headers(token),
+                json={"confirmation_id": preview["confirmation_id"]},
+            )
+        ).json()
+        order_id = placed["id"]
+
+        async def _cancel_shortly() -> None:
+            await asyncio.sleep(0.12)
+            resp = await ac.post(f"/api/orders/{order_id}/cancel", headers=_headers(token))
+            assert resp.status_code == 200
+
+        cancel_task = asyncio.create_task(_cancel_shortly())
+        sse_resp = await ac.get(f"/api/orders/{order_id}/stream", headers=_headers(token))
+        await cancel_task
+
+        assert sse_resp.status_code == 200
+        frames = _parse_sse_frames(sse_resp.text)
+        statuses = [payload["status"] for evt, payload in frames if evt == "order_status"]
+        assert statuses[0] == "PLACED"
+        assert statuses[-1] == "CANCELLED"
+        assert frames[-1][0] == "order_terminal"
+        assert frames[-1][1]["status"] == "CANCELLED"
+
+
+

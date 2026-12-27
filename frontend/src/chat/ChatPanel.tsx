@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ChevronDown,
   History,
   Loader2,
   MessageSquarePlus,
+  Radio,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -35,6 +37,7 @@ import {
   type UserPreferences,
 } from "../lib/types";
 import { Badge } from "../components/ui/Badge";
+import { OrderTimelineCard } from "../orders/OrderTimeline";
 import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 
@@ -84,6 +87,7 @@ function hydrateSavedMessages(items: ChatMessageItem[]): ChatMessageItem[] {
 interface ChatPanelProps {
   health: HealthStatus | null;
   preferences: UserPreferences | null;
+  activeOrders?: Order[];
   queuedPrompt: { id: number; text: string } | null;
   onConsumeQueuedPrompt: () => void;
   onGoExplore: () => void;
@@ -94,6 +98,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   health,
   preferences,
+  activeOrders = [],
   queuedPrompt,
   onConsumeQueuedPrompt,
   onGoExplore,
@@ -110,6 +115,7 @@ export function ChatPanel({
   const [activePreview, setActivePreview] = useState<OrderPreview | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [liveBannerExpanded, setLiveBannerExpanded] = useState(true);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
@@ -427,6 +433,11 @@ export function ChatPanel({
       (!user || d.restaurant_city.toLowerCase() === user.city.toLowerCase())
   );
 
+  // Pin newest active order into Chat via SSE if it isn't already rendered inside this chat thread (G3)
+  const pinnedActiveOrder = activeOrders.find(
+    (ord) => !messages.some((m) => m.order?.id === ord.id)
+  );
+
   const starterPrompts = [
     ...(safeUsual
       ? [
@@ -551,6 +562,35 @@ export function ChatPanel({
         </div>
       )}
 
+      {pinnedActiveOrder && (
+        <div className="border-b border-brand-100 bg-brand-50/45 px-4 py-2.5 sm:px-5 dark:border-brand-500/15 dark:bg-brand-500/[0.06]">
+          <button
+            type="button"
+            onClick={() => setLiveBannerExpanded((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left text-xs font-bold text-brand-800 dark:text-brand-200"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-500" />
+              Live order tracking pushed to chat · {pinnedActiveOrder.restaurant_name}
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${liveBannerExpanded ? "rotate-180" : ""}`}
+            />
+          </button>
+          {liveBannerExpanded && (
+            <div className="mt-2.5">
+              <OrderTimelineCard
+                order={pinnedActiveOrder}
+                compact
+                onCancel={onCancelOrder}
+                onLiveUpdate={onOrderUpdated}
+                onReorderInGenie={(p) => void sendMessage(p)}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         {loadingHistory ? (
@@ -571,6 +611,33 @@ export function ChatPanel({
               Tell me what you're craving, tweak quantities in follow-up messages (<em>“make it two”</em>,{" "}
               <em>“less spicy”</em>), and I'll always preview your cart before placing anything.
             </p>
+
+            {safeUsual && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200/80 bg-brand-50/60 px-4 py-3 text-xs dark:border-brand-500/25 dark:bg-brand-500/10">
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 font-bold text-brand-700 dark:text-brand-300">
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Welcome back! Want your usual from {safeUsual.restaurant_name}?
+                  </div>
+                  <p className="mt-0.5 text-stone-600 dark:text-stone-300">
+                    <strong>{safeUsual.dish_name}</strong> ({formatINR(safeUsual.unit_price)}) · ordered{" "}
+                    {safeUsual.order_count}× · verified safe for your profile
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={streaming}
+                  onClick={() =>
+                    void sendMessage(
+                      `Order my usual ${safeUsual.dish_name} from ${safeUsual.restaurant_name}`
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-gradient px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:brightness-105 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Order my usual
+                </button>
+              </div>
+            )}
 
             {user && (
               <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 px-3.5 py-2.5 text-xs dark:border-emerald-500/20 dark:bg-emerald-500/[0.07]">
