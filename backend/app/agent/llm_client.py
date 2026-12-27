@@ -163,7 +163,6 @@ class OpenAICompatibleLLMClient:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
     ) -> AsyncIterator[LLMStreamItem]:
-        client = self._get_client()
         base_kwargs: dict[str, Any] = {
             "messages": messages,
             "temperature": self._temperature,
@@ -174,133 +173,161 @@ class OpenAICompatibleLLMClient:
             base_kwargs["tools"] = tools
             base_kwargs["tool_choice"] = "auto"
 
-        stream = None
-        try:
-            stream = await self._open_stream_for_model(client, self._model, base_kwargs)
-        except (APIConnectionError, APITimeoutError) as first_conn_exc:
-            logger.warning(
-                "LLM connection error on cached pool (%s); resetting HTTP client and retrying once.",
-                first_conn_exc,
-            )
-            await self._reset_client()
-            await asyncio.sleep(1.0)
-            fresh_client = self._get_client()
-            try:
-                stream = await self._open_stream_for_model(
-                    fresh_client, self._model, base_kwargs
-                )
-            except (APIConnectionError, APITimeoutError) as retry_conn_exc:
-                await self._reset_client()
-                raise DomainError(
-                    f"Transient connection error reaching LLM provider: {retry_conn_exc}",
-                    code="LLM_CONNECTION_ERROR",
-                    status_code=503,
-                ) from retry_conn_exc
-            except APIStatusError as retry_status_exc:
-                msg = _extract_upstream_error_message(retry_status_exc)
-                status_out = 429 if retry_status_exc.status_code == 429 else 502
-                raise DomainError(
-                    f"LLM provider error ({retry_status_exc.status_code}): {msg}",
-                    code="LLM_UPSTREAM_ERROR",
-                    status_code=status_out,
-                ) from retry_status_exc
-        except APIStatusError as exc:
-            # Transparent fallback if a Gemini model was retired (404) or overloaded (503)
-            if self._is_gemini_endpoint and exc.status_code in {404, 503}:
-                last_exc: APIStatusError = exc
-                for candidate in GEMINI_FALLBACK_MODELS:
-                    if candidate == self._model:
-                        continue
-                    try:
-                        stream = await self._open_stream_for_model(
-                            client, candidate, base_kwargs
-                        )
-                        logger.warning(
-                            "Gemini model '%s' returned %s; automatically switched to '%s'.",
-                            self._model,
-                            exc.status_code,
-                            candidate,
-                        )
-                        self._model = candidate
-                        break
-                    except APIStatusError as retry_exc:
-                        last_exc = retry_exc
-                    except (APIConnectionError, APITimeoutError) as retry_conn_exc:
-                        raise DomainError(
-                            f"Transient connection error reaching LLM provider: {retry_conn_exc}",
-                            code="LLM_CONNECTION_ERROR",
-                            status_code=503,
-                        ) from retry_conn_exc
-                if stream is None:
-                    msg = _extract_upstream_error_message(last_exc)
-                    status_out = 429 if last_exc.status_code == 429 else 502
-                    raise DomainError(
-                        f"LLM provider error ({last_exc.status_code}): {msg}",
-                        code="LLM_UPSTREAM_ERROR",
-                        status_code=status_out,
-                    ) from last_exc
-            else:
-                msg = _extract_upstream_error_message(exc)
-                status_out = 429 if exc.status_code == 429 else 502
-                raise DomainError(
-                    f"LLM provider error ({exc.status_code}): {msg}",
-                    code="LLM_UPSTREAM_ERROR",
-                    status_code=status_out,
-                ) from exc
-
         content_parts: list[str] = []
         tool_acc: dict[int, dict[str, Any]] = {}
         prompt_tokens = 0
         completion_tokens = 0
         total_tokens = 0
 
-        async for chunk in stream:
-            usage = getattr(chunk, "usage", None)
-            if usage is not None:
-                prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or prompt_tokens)
-                completion_tokens = int(
-                    getattr(usage, "completion_tokens", 0) or completion_tokens
-                )
-                total_tokens = int(getattr(usage, "total_tokens", 0) or total_tokens)
+        for stream_attempt in range(2):
+            client = self._get_client()
+            stream = None
+            try:
+                stream = await self._open_stream_for_model(client, self._model, base_kwargs)
+            except (
+                APIConnectionError,
+                APITimeoutError,
+                httpx.TransportError,
+                httpx.TimeoutException,
+            ) as first_conn_exc:
+                await self._reset_client()
+                if stream_attempt == 0:
+                    logger.warning(
+                        "LLM connection error on cached pool (%s); resetting HTTP client and retrying once.",
+                        first_conn_exc,
+                    )
+                    await asyncio.sleep(1.0)
+                    continue
+                raise DomainError(
+                    f"Transient connection error reaching LLM provider: {first_conn_exc}",
+                    code="LLM_CONNECTION_ERROR",
+                    status_code=503,
+                ) from first_conn_exc
+            except APIStatusError as exc:
+                # Transparent fallback if a Gemini model was retired (404) or overloaded (503)
+                if self._is_gemini_endpoint and exc.status_code in {404, 503}:
+                    last_exc: APIStatusError = exc
+                    for candidate in GEMINI_FALLBACK_MODELS:
+                        if candidate == self._model:
+                            continue
+                        try:
+                            stream = await self._open_stream_for_model(
+                                client, candidate, base_kwargs
+                            )
+                            logger.warning(
+                                "Gemini model '%s' returned %s; automatically switched to '%s'.",
+                                self._model,
+                                exc.status_code,
+                                candidate,
+                            )
+                            self._model = candidate
+                            break
+                        except APIStatusError as retry_exc:
+                            last_exc = retry_exc
+                        except (
+                            APIConnectionError,
+                            APITimeoutError,
+                            httpx.TransportError,
+                            httpx.TimeoutException,
+                        ) as retry_conn_exc:
+                            await self._reset_client()
+                            raise DomainError(
+                                f"Transient connection error reaching LLM provider: {retry_conn_exc}",
+                                code="LLM_CONNECTION_ERROR",
+                                status_code=503,
+                            ) from retry_conn_exc
+                    if stream is None:
+                        msg = _extract_upstream_error_message(last_exc)
+                        status_out = 429 if last_exc.status_code == 429 else 502
+                        raise DomainError(
+                            f"LLM provider error ({last_exc.status_code}): {msg}",
+                            code="LLM_UPSTREAM_ERROR",
+                            status_code=status_out,
+                        ) from last_exc
+                else:
+                    msg = _extract_upstream_error_message(exc)
+                    status_out = 429 if exc.status_code == 429 else 502
+                    raise DomainError(
+                        f"LLM provider error ({exc.status_code}): {msg}",
+                        code="LLM_UPSTREAM_ERROR",
+                        status_code=status_out,
+                    ) from exc
 
-            choices = getattr(chunk, "choices", None) or []
-            if not choices:
-                continue
+            content_parts: list[str] = []
+            tool_acc: dict[int, dict[str, Any]] = {}
+            prompt_tokens = 0
+            completion_tokens = 0
+            total_tokens = 0
 
-            delta = choices[0].delta
-            if delta is None:
-                continue
+            try:
+                async for chunk in stream:
+                    usage = getattr(chunk, "usage", None)
+                    if usage is not None:
+                        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or prompt_tokens)
+                        completion_tokens = int(
+                            getattr(usage, "completion_tokens", 0) or completion_tokens
+                        )
+                        total_tokens = int(getattr(usage, "total_tokens", 0) or total_tokens)
 
-            text_piece = getattr(delta, "content", None)
-            if text_piece:
-                content_parts.append(text_piece)
-                yield LLMTextDelta(delta=text_piece)
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
 
-            tc_deltas = getattr(delta, "tool_calls", None) or []
-            for tc in tc_deltas:
-                idx = int(getattr(tc, "index", 0) or 0)
-                entry = tool_acc.get(idx)
-                if entry is None:
-                    entry = {
-                        "id": getattr(tc, "id", None) or f"call_{idx}",
-                        "type": "function",
-                        "function": {"name": "", "arguments": ""},
-                    }
-                    tool_acc[idx] = entry
-                elif getattr(tc, "id", None):
-                    entry["id"] = tc.id
+                    delta = choices[0].delta
+                    if delta is None:
+                        continue
 
-                fn = getattr(tc, "function", None)
-                if fn is not None:
-                    if getattr(fn, "name", None):
-                        entry["function"]["name"] += fn.name
-                    if getattr(fn, "arguments", None):
-                        entry["function"]["arguments"] += fn.arguments
+                    text_piece = getattr(delta, "content", None)
+                    if text_piece:
+                        content_parts.append(text_piece)
+                        yield LLMTextDelta(delta=text_piece)
 
-                # Preserve Gemini thinking signatures (`extra_content`) across tool steps
-                extra = getattr(tc, "model_extra", None)
-                if isinstance(extra, dict) and "extra_content" in extra:
-                    entry["extra_content"] = extra["extra_content"]
+                    tc_deltas = getattr(delta, "tool_calls", None) or []
+                    for tc in tc_deltas:
+                        idx = int(getattr(tc, "index", 0) or 0)
+                        entry = tool_acc.get(idx)
+                        if entry is None:
+                            entry = {
+                                "id": getattr(tc, "id", None) or f"call_{idx}",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            }
+                            tool_acc[idx] = entry
+                        elif getattr(tc, "id", None):
+                            entry["id"] = tc.id
+
+                        fn = getattr(tc, "function", None)
+                        if fn is not None:
+                            if getattr(fn, "name", None):
+                                entry["function"]["name"] += fn.name
+                            if getattr(fn, "arguments", None):
+                                entry["function"]["arguments"] += fn.arguments
+
+                        # Preserve Gemini thinking signatures (`extra_content`) across tool steps
+                        extra = getattr(tc, "model_extra", None)
+                        if isinstance(extra, dict) and "extra_content" in extra:
+                            entry["extra_content"] = extra["extra_content"]
+                break
+            except (
+                APIConnectionError,
+                APITimeoutError,
+                httpx.TransportError,
+                httpx.TimeoutException,
+            ) as stream_exc:
+                await self._reset_client()
+                if stream_attempt == 0 and not content_parts and not tool_acc:
+                    logger.warning(
+                        "LLM mid-stream connection drop before first chunk (%s); "
+                        "resetting HTTP client and retrying once.",
+                        stream_exc,
+                    )
+                    await asyncio.sleep(1.0)
+                    continue
+                raise DomainError(
+                    f"Transient connection error during LLM stream: {stream_exc}",
+                    code="LLM_CONNECTION_ERROR",
+                    status_code=503,
+                ) from stream_exc
 
         ordered_tool_calls: list[dict[str, Any]] = []
         for idx in sorted(tool_acc.keys()):

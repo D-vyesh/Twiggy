@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -39,6 +40,8 @@ from app.services.auth_service import ensure_utc
 from app.services.cart_service import compute_cart_hash, fetch_user_cart_rows, serialize_cart
 from app.services.errors import DomainError, NotFoundError
 from app.services.preference_service import get_user_preferences
+
+logger = logging.getLogger(__name__)
 
 _AFFIRMATIVE_RE = re.compile(
     r"\b("
@@ -392,21 +395,36 @@ class GenieAgent:
                     separator_needed = False
                 emitted_text_in_step = False
                 step_complete: LLMStepComplete | None = None
+                step_aborted_after_mutation = False
 
-                async for item in self._llm.stream_step(
-                    messages=llm_messages, tools=step_tools
-                ):
-                    if isinstance(item, LLMTextDelta):
-                        if separator_needed and not emitted_text_in_step:
-                            reply_chunks.append("\n\n")
-                            yield ChatStreamEvent(event="token", data={"delta": "\n\n"})
-                        emitted_text_in_step = True
-                        reply_chunks.append(item.delta)
-                        yield ChatStreamEvent(event="token", data={"delta": item.delta})
-                    elif isinstance(item, LLMStepComplete):
-                        step_complete = item
+                try:
+                    async for item in self._llm.stream_step(
+                        messages=llm_messages, tools=step_tools
+                    ):
+                        if isinstance(item, LLMTextDelta):
+                            if separator_needed and not emitted_text_in_step:
+                                reply_chunks.append("\n\n")
+                                yield ChatStreamEvent(event="token", data={"delta": "\n\n"})
+                            emitted_text_in_step = True
+                            reply_chunks.append(item.delta)
+                            yield ChatStreamEvent(event="token", data={"delta": item.delta})
+                        elif isinstance(item, LLMStepComplete):
+                            step_complete = item
+                except DomainError as llm_exc:
+                    if llm_exc.status_code in {429, 502, 503} and (
+                        (gate.order_placed_this_turn and latest_order is not None)
+                        or (active_preview is not None and not reply_chunks)
+                    ):
+                        logger.warning(
+                            "Transient LLM error (%s) after order/preview tool succeeded; "
+                            "completing turn with deterministic fallback reply.",
+                            llm_exc.code,
+                        )
+                        step_aborted_after_mutation = True
+                        break
+                    raise
 
-                if step_complete is None:
+                if step_complete is None or step_aborted_after_mutation:
                     break
 
                 usage.prompt_tokens += step_complete.prompt_tokens
@@ -554,6 +572,17 @@ class GenieAgent:
                 traces=traces, active_preview=active_preview, latest_order=latest_order
             )
             yield ChatStreamEvent(event="token", data={"delta": final_reply})
+        elif (
+            gate.order_placed_this_turn
+            and latest_order is not None
+            and latest_order.id not in final_reply
+        ):
+            fallback_tail = self._build_fallback_reply(
+                traces=traces, active_preview=active_preview, latest_order=latest_order
+            )
+            delta_tail = f"\n\n{fallback_tail}"
+            final_reply = f"{final_reply}{delta_tail}"
+            yield ChatStreamEvent(event="token", data={"delta": delta_tail})
 
         assistant_msg = ChatMessage(
             user_id=user.id,

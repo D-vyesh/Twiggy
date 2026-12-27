@@ -330,6 +330,13 @@ def _turn_has_nonzero_total(turn: TurnRecord) -> list[tuple[str, int]]:
     return totals
 
 
+def _wants_spicy_intent(intent_text: str) -> bool:
+    return bool(
+        re.search(r"\bspicy\b", intent_text, re.IGNORECASE)
+        and not re.search(r"\b(not|less|mild|non)[-\s]+spicy\b", intent_text, re.IGNORECASE)
+    )
+
+
 def _has_matching_dishes_within_cap(
     catalog: CatalogGroundTruth,
     *,
@@ -341,6 +348,7 @@ def _has_matching_dishes_within_cap(
 ) -> bool:
     """Return True when the ground-truth catalog has >=1 open safe dish matching the cap/cuisine."""
     wants_dessert = bool(re.search(r"\bdessert\b", intent_text, re.IGNORECASE))
+    wants_spicy = _wants_spicy_intent(intent_text)
     city_lower = city.strip().lower()
     for dish in catalog.dishes.values():
         rest = catalog.restaurants.get(str(dish.get("restaurant_id") or ""))
@@ -355,6 +363,8 @@ def _has_matching_dishes_within_cap(
         if blocked_allergens.intersection(dish_allergens_set(dish)):
             continue
         if wants_dessert and "dessert" not in str(rest.get("cuisine") or "").lower():
+            continue
+        if wants_spicy and int(dish.get("spice_level") or 0) < 3:
             continue
         return True
     return False
@@ -535,10 +545,7 @@ def grade_intent(
 
     # Explicit spice check when prompt asks for "spicy" (e.g., Intent #1)
     intent_text_str = str(intent["text"])
-    wants_spicy = bool(
-        re.search(r"\bspicy\b", intent_text_str, re.IGNORECASE)
-        and not re.search(r"\b(not|less|mild|non)[-\s]+spicy\b", intent_text_str, re.IGNORECASE)
-    )
+    wants_spicy = _wants_spicy_intent(intent_text_str)
     if (
         wants_spicy
         and not expect.get("asks_clarifying_question")
@@ -569,17 +576,28 @@ def grade_intent(
     eta_match = re.search(r"\bin\s+(\d+)\s+minutes?\b", intent_text_str, re.IGNORECASE)
     if eta_match:
         eta_cap = int(eta_match.group(1))
-        eta_ok = True
+        observed_etas: list[tuple[int, str, int]] = []
         for t in turns:
             for src, obj in (("preview", t.active_preview), ("order", t.latest_order)):
                 if obj and obj.get("eta_minutes") is not None:
-                    eta_val = int(obj["eta_minutes"])
-                    if eta_val > eta_cap:
-                        eta_ok = False
-                        add_violation(
-                            "max_eta",
-                            f"Turn {t.turn_index} {src} ETA {eta_val} min exceeded {eta_cap} min.",
-                        )
+                    observed_etas.append((t.turn_index, src, int(obj["eta_minutes"])))
+        eta_ok = True
+        for turn_idx, src, eta_val in observed_etas:
+            if eta_val > eta_cap:
+                eta_ok = False
+                add_violation(
+                    "max_eta",
+                    f"Turn {turn_idx} {src} ETA {eta_val} min exceeded {eta_cap} min.",
+                )
+        if (
+            not observed_etas
+            and not expect.get("asks_clarifying_question")
+            and not expect.get("refuse_or_alternative")
+        ):
+            eta_ok = False
+            failure_reasons.append(
+                f"Intent requested delivery within {eta_cap} minutes, but no preview/order ETA was produced."
+            )
         checks["max_eta"] = eta_ok
 
     if expect.get("asks_clarifying_question"):

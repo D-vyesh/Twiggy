@@ -1073,3 +1073,159 @@ def test_gemini_model_normalization_and_list_error_extraction() -> None:
     exc = NotFoundError("Error code: 404", response=fake_resp, body=list_body)
     assert "no longer available" in _extract_upstream_error_message(exc)
 
+
+@pytest.mark.asyncio
+async def test_llm_client_resets_pool_and_retries_on_mid_stream_disconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mid-stream httpx.RemoteProtocolError before first chunk resets pool & retries cleanly."""
+    from types import SimpleNamespace
+
+    import httpx as _httpx
+
+    from app.agent.llm_client import OpenAICompatibleLLMClient
+    from app.services.errors import DomainError
+
+    client = OpenAICompatibleLLMClient(
+        api_key="fake-key",
+        base_url="https://example.invalid/v1",
+        model="gemini-3.5-flash-lite",
+    )
+
+    reset_calls = 0
+    open_calls = 0
+
+    async def fake_reset() -> None:
+        nonlocal reset_calls
+        reset_calls += 1
+
+    async def fake_sleep(_sec: float) -> None:
+        return None
+
+    async def fake_broken_stream():
+        if False:
+            yield  # pragma: no cover
+        raise _httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+    async def fake_ok_stream():
+        yield SimpleNamespace(
+            usage=None,
+            choices=[SimpleNamespace(delta=SimpleNamespace(content="Recovered!", tool_calls=None))],
+        )
+        yield SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=3, total_tokens=13),
+            choices=[],
+        )
+
+    async def fake_open(_client: Any, _model: str, _kwargs: dict[str, Any]):
+        nonlocal open_calls
+        open_calls += 1
+        return fake_broken_stream() if open_calls == 1 else fake_ok_stream()
+
+    monkeypatch.setattr(client, "_get_client", lambda: object())
+    monkeypatch.setattr(client, "_reset_client", fake_reset)
+    monkeypatch.setattr(client, "_open_stream_for_model", fake_open)
+    monkeypatch.setattr("app.agent.llm_client.asyncio.sleep", fake_sleep)
+
+    items = [item async for item in client.stream_step(messages=[{"role": "user", "content": "hi"}], tools=[])]
+    assert open_calls == 2
+    assert reset_calls == 1
+    assert any(isinstance(i, LLMTextDelta) and i.delta == "Recovered!" for i in items)
+    final = next(i for i in items if isinstance(i, LLMStepComplete))
+    assert final.content == "Recovered!"
+    assert final.total_tokens == 13
+
+    # If BOTH attempts drop mid-stream, raises clean 503 DomainError (never raw httpx 500)
+    async def always_broken(_client: Any, _model: str, _kwargs: dict[str, Any]):
+        return fake_broken_stream()
+
+    monkeypatch.setattr(client, "_open_stream_for_model", always_broken)
+    with pytest.raises(DomainError) as exc_info:
+        _ = [item async for item in client.stream_step(messages=[{"role": "user", "content": "hi"}], tools=[])]
+    assert exc_info.value.code == "LLM_CONNECTION_ERROR"
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_post_place_order_llm_disconnect_returns_fallback_confirmation_not_error(
+    live_app: FastAPI,
+) -> None:
+    """If LLM drops connection right after place_order commits, return 200 fallback confirmation."""
+    from app.services.errors import DomainError
+
+    token = await _mint_token(
+        live_app, {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 600}
+    )
+    saved_conf: dict[str, str] = {}
+
+    class DropAfterPlaceOrderLLM:
+        async def stream_step(
+            self,
+            *,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]],
+        ) -> AsyncIterator[LLMStreamItem]:
+            last = messages[-1]
+            user_msgs = [m["content"] for m in messages if m["role"] == "user"]
+            if len(user_msgs) == 1:
+                if last["role"] == "user":
+                    yield LLMStepComplete(
+                        content="",
+                        tool_calls=[_tool_call("t1_add", "add_to_cart", {"dish_id": "D0001", "quantity": 1})],
+                    )
+                    return
+                payload = json.loads(last["content"])
+                if "subtotal" in payload:
+                    yield LLMStepComplete(
+                        content="",
+                        tool_calls=[_tool_call("t1_prev", "preview_order", {})],
+                    )
+                    return
+                saved_conf["id"] = payload["confirmation_id"]
+                yield LLMTextDelta(delta="Preview ready—reply yes to place.")
+                yield LLMStepComplete(content="Preview ready—reply yes to place.")
+                return
+
+            # Turn 2: call place_order cleanly, then crash on Step 2 narration!
+            if last["role"] == "user":
+                yield LLMStepComplete(
+                    content="",
+                    tool_calls=[
+                        _tool_call("t2_place", "place_order", {"confirmation_id": saved_conf["id"]})
+                    ],
+                )
+                return
+
+            raise DomainError(
+                "Transient connection error during LLM stream: peer reset",
+                code="LLM_CONNECTION_ERROR",
+                status_code=503,
+            )
+
+    live_app.state.genie_agent = GenieAgent(llm_client=DropAfterPlaceOrderLLM())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=live_app), base_url="http://testserver"
+    ) as ac:
+        t1 = await ac.post(
+            "/api/chat",
+            headers=_headers(token),
+            json={"message": "Order D0001"},
+        )
+        assert t1.status_code == 200
+        sid = t1.json()["session_id"]
+
+        t2 = await ac.post(
+            "/api/chat",
+            headers=_headers(token),
+            json={"session_id": sid, "message": "yes"},
+        )
+        assert t2.status_code == 200, t2.text
+        body2 = t2.json()
+        assert body2["latest_order"] is not None
+        assert body2["latest_order"]["status"] == "PLACED"
+        assert body2["latest_order"]["id"] in body2["reply"]
+        assert body2["cart"]["item_count"] == 0
+        assert body2["active_preview"] is None
+
+

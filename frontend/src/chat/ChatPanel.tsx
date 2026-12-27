@@ -38,6 +38,18 @@ import { Badge } from "../components/ui/Badge";
 import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 
+function cartItemsSignature(
+  restaurantId: string | null | undefined,
+  items: ReadonlyArray<{ dish_id: string; quantity: number }>,
+): string {
+  if (!restaurantId || items.length === 0) return "";
+  const sorted = [...items]
+    .sort((a, b) => a.dish_id.localeCompare(b.dish_id))
+    .map((i) => `${i.dish_id}x${i.quantity}`)
+    .join(",");
+  return `${restaurantId}:${sorted}`;
+}
+
 function hydrateSavedMessages(items: ChatMessageItem[]): ChatMessageItem[] {
   return items.map((msg) => {
     if (msg.role !== "assistant" || !msg.tool_calls?.length) {
@@ -89,7 +101,7 @@ export function ChatPanel({
   onCancelOrder,
 }: ChatPanelProps) {
   const { user, token } = useAuth();
-  const { replaceFromServer } = useCart();
+  const { cart, replaceFromServer } = useCart();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
@@ -133,6 +145,35 @@ export function ChatPanel({
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, streaming]);
+
+  // Keep activePreview synchronized when cart is mutated or cleared outside Genie chat (e.g. CartPanel sidebar)
+  const cartSignature = cart ? cartItemsSignature(cart.restaurant_id, cart.items) : null;
+  const previewSignature = activePreview
+    ? cartItemsSignature(activePreview.restaurant_id, activePreview.items)
+    : "";
+
+  useEffect(() => {
+    if (streaming || !token || cartSignature === null) return;
+    if (cartSignature === "") {
+      if (activePreview !== null) {
+        setActivePreview(null);
+      }
+      return;
+    }
+    if (activePreview !== null && previewSignature !== cartSignature) {
+      let cancelled = false;
+      fetchActivePreview(token)
+        .then((p) => {
+          if (!cancelled) setActivePreview(p);
+        })
+        .catch(() => {
+          if (!cancelled) setActivePreview(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [streaming, token, cartSignature, previewSignature, activePreview]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
@@ -344,9 +385,13 @@ export function ChatPanel({
     setLoadingHistory(true);
     setSessionsOpen(false);
     try {
-      const history = await fetchChatHistory(token, targetId);
+      const [history, freshPreview] = await Promise.all([
+        fetchChatHistory(token, targetId),
+        fetchActivePreview(token).catch(() => null),
+      ]);
       setSessionId(targetId);
       setMessages(hydrateSavedMessages(history));
+      setActivePreview(freshPreview);
     } catch {
       /* ignore */
     } finally {
@@ -569,19 +614,29 @@ export function ChatPanel({
           </div>
         ) : (
           <div className="space-y-5">
-            {messages.map((m) => (
-              <MessageBubble
-                key={m.id}
-                message={m}
-                userName={user?.name ?? "You"}
-                activeConfirmationId={activePreview?.confirmation_id}
-                streaming={streaming}
-                onQuickPrompt={(p) => void sendMessage(p)}
-                onOrderUpdated={onOrderUpdated}
-                onCancelOrder={onCancelOrder}
-                onExplore={onGoExplore}
-              />
-            ))}
+            {(() => {
+              const latestActivePreviewMsgId = activePreview?.confirmation_id
+                ? ([...messages]
+                    .reverse()
+                    .find((msg) => msg.preview?.confirmation_id === activePreview.confirmation_id)
+                    ?.id ?? null)
+                : null;
+              return messages.map((m) => (
+                <MessageBubble
+                  key={m.id}
+                  message={m}
+                  userName={user?.name ?? "You"}
+                  activeConfirmationId={
+                    m.id === latestActivePreviewMsgId ? activePreview?.confirmation_id : null
+                  }
+                  streaming={streaming}
+                  onQuickPrompt={(p) => void sendMessage(p)}
+                  onOrderUpdated={onOrderUpdated}
+                  onCancelOrder={onCancelOrder}
+                  onExplore={onGoExplore}
+                />
+              ));
+            })()}
             <div ref={scrollEndRef} />
           </div>
         )}
