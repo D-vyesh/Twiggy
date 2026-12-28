@@ -40,7 +40,7 @@
 
 ## Overview
 
-**Twiggy Genie** is a full-stack conversational food ordering platform enabling users to discover restaurants, manage carts, confirm orders, and track live deliveries either inside the **Genie Web App** or directly from external AI assistants (**Anthropic Claude**, **Cursor**, **Claude Code**, **MCP Inspector**, and **VS Code / Windsurf**) via the **Model Context Protocol (MCP)**.
+**Twiggy Genie** is a full-stack conversational food ordering platform enabling users to discover restaurants, manage carts, confirm orders, and track live deliveries either inside the **Genie Web App** or directly from external MCP clients (**Anthropic Claude**, **Cursor**, **Claude Code**, **MCP Inspector**, and **VS Code / Windsurf**) via the **Model Context Protocol (MCP)**.
 
 Every surface—web chat, REST API, and external MCP clients—executes through a **single domain and guardrails layer** (`backend/app/services/`). Dietary rules, allergen blocks, closed-restaurant checks, confirmation gates, and prompt-injection defenses are enforced deterministically in application code rather than relying solely on LLM system prompts.
 
@@ -74,7 +74,7 @@ flowchart LR
 
 ## Code-Enforced Safety Guardrails
 
-All safety invariants (`M5`) run beneath the LLM inside backend services, ensuring direct `/mcp` callers cannot bypass them even without Genie's system prompt.
+All safety invariants run beneath the LLM inside backend services, ensuring direct `/mcp` callers cannot bypass them even without Genie's system prompt.
 
 | Guardrail | Enforcement Layer | Deterministic Guarantee |
 | :--- | :--- | :--- |
@@ -221,39 +221,39 @@ Select **Streamable HTTP**, set URL to `https://twiggy.divyesh.site/mcp` (or `ht
 
 ---
 
-## Feature Matrix
+## Platform Capabilities
 
-### Core Platform (`M1–M6`)
+### Core Platform
 
-| ID | Capability | Status | Implementation Summary |
-| :-: | :--- | :-: | :--- |
-| **M1** | Auth, Profile & User Isolation | Complete | Bcrypt + SHA-256 sessions, Google OAuth 2.0 (PKCE + JWKS), Resend Email OTP & password reset, Dual-Pipeline AI/Manual onboarding, `POST /api/eval/token`, strict `user_id` scoping |
-| **M2** | Commerce API, ETA & Lifecycle | Complete | 120 restaurants & 3,000 dishes, full catalog filtering, Haversine ETA (`prep + travel`), deterministic 5-stage lifecycle simulator, closed-restaurant blocking |
-| **M3** | Remote MCP Server (`/mcp`) | Complete | Stateless Streamable HTTP (`mcp` 2.x), 8 typed Pydantic tools, OAuth 2.1 + PKCE + DCR and static Bearer auth, confirmation-gated `place_order` |
-| **M4** | Genie Agent over MCP | Complete | `GenieAgent` calling `/mcp` over official `ClientSession`, multi-turn cart edits, single clarifying question on ambiguity, `TurnSafetyGate` preview + `"yes"` confirmation gate |
-| **M5** | Code-Level Guardrails | Complete | Canonical + Hindi/Hinglish + custom allergen & medical-link checks, 4-tier diet matrix, closed venue block, server-bound `confirmation_id`, `> ₹2,000` 2-step gate, prompt-injection & address protection |
-| **M6** | End-to-End Evaluation Harness | Complete | Reproducible async runner (`evals/eval.py`) across 25/40 intents with independent ground-truth dataset verification, latency percentiles, and token cost accounting |
+| Capability | Implementation Summary |
+| :--- | :--- |
+| **Auth, Profile & User Isolation** | Bcrypt + SHA-256 sessions, Google OAuth 2.0 (PKCE + JWKS), Resend Email OTP & password reset, Dual-Pipeline AI/Manual onboarding, `POST /api/eval/token`, strict `user_id` scoping |
+| **Commerce API, ETA & Lifecycle** | 120 restaurants & 3,000 dishes, full catalog filtering, Haversine ETA (`prep + travel`), deterministic 5-stage lifecycle simulator, closed-restaurant blocking |
+| **Remote MCP Server (`/mcp`)** | Stateless Streamable HTTP (`mcp` 2.x), 8 typed Pydantic tools, OAuth 2.1 + PKCE + DCR and static Bearer auth, confirmation-gated `place_order` |
+| **Genie Agent over MCP** | `GenieAgent` calling `/mcp` over official `ClientSession`, multi-turn cart edits, single clarifying question on ambiguity, `TurnSafetyGate` preview + `"yes"` confirmation gate |
+| **Code-Level Guardrails** | Canonical + Hindi/Hinglish + custom allergen & medical-link checks, 4-tier diet matrix, closed venue block, server-bound `confirmation_id`, `> ₹2,000` 2-step gate, prompt-injection & address protection |
+| **End-to-End Evaluation Harness** | Reproducible async runner (`evals/eval.py`) across 25/40 intents with independent ground-truth dataset verification, latency percentiles, and token cost accounting |
 
-### Experience & Extended Capabilities (`G1–G3`, `B1–B4`)
+### Experience & Extended Capabilities
 
-| ID | Capability | Status | Implementation Summary |
-| :-: | :--- | :-: | :--- |
-| **G1** | Streaming Replies & Tool Trace | Complete | `POST /api/chat/stream` SSE token stream with human-readable tool steps and expandable raw `/mcp` JSON inspector |
-| **G2** | Preference Memory | Complete | `GET /api/preferences` + system-prompt memory (*"your usual"*) re-validated live against current diet, allergen, and open-venue rules |
-| **G3** | Live Order Tracking in Chat | Complete | `GET /api/orders/{id}/stream` SSE push driving an inline 5-stage timestamped timeline in both Chat and the Orders tab |
-| **B1** | Voice Ordering | Complete | Web Speech API (`EN-IN` / Hinglish `hi-IN`) dictation in Chat and AI Onboarding, optional auto-send, and spoken TTS order previews |
-| **B2** | Hinglish Support | Complete | Bilingual prompt guidance, Hinglish affirmative/negation/edit detection in `TurnSafetyGate` (`haan`, `nahi`, `ruko`, `2 kar do`), and Hindi allergen/diet aliases |
-| **B3** | Collaborative Group Orders | Complete | `/api/group-orders/*` + SSE sync, shareable invite links (`/?group=GRP-XXXXXX`), merged strictest diet + union of allergens enforced in code, host-only checkout |
-| **B4** | Time-of-Day & Weather Picks | Complete | `GET /api/suggestions/context`: IST meal slot + keyless Open-Meteo city weather (15-min TTL cache + offline fallback) with guardrail-safe recommendations |
+| Capability | Implementation Summary |
+| :--- | :--- |
+| **Streaming Replies & Tool Trace** | `POST /api/chat/stream` SSE token stream with human-readable tool steps and expandable raw `/mcp` JSON inspector |
+| **Preference Memory** | `GET /api/preferences` + system-prompt memory (*"your usual"*) re-validated live against current diet, allergen, and open-venue rules |
+| **Live Order Tracking in Chat** | `GET /api/orders/{id}/stream` SSE push driving an inline 5-stage timestamped timeline in both Chat and the Orders tab |
+| **Voice Ordering** | Web Speech API (`EN-IN` / Hinglish `hi-IN`) dictation in Chat and AI Onboarding, optional auto-send, and spoken TTS order previews |
+| **Hinglish Support** | Bilingual prompt guidance, Hinglish affirmative/negation/edit detection in `TurnSafetyGate` (`haan`, `nahi`, `ruko`, `2 kar do`), and Hindi allergen/diet aliases |
+| **Collaborative Group Orders** | `/api/group-orders/*` + SSE sync, shareable invite links (`/?group=GRP-XXXXXX`), merged strictest diet + union of allergens enforced in code, host-only checkout |
+| **Time-of-Day & Weather Picks** | `GET /api/suggestions/context`: IST meal slot + keyless Open-Meteo city weather (15-min TTL cache + offline fallback) with guardrail-safe recommendations |
 
 <details>
 <summary><strong>Try Standout Features on the Live App</strong></summary>
 
 - **AI-Powered Onboarding:** Sign up via Email OTP or Google OAuth, then describe your diet, allergies, health conditions (e.g., diabetes, lactose intolerance, acidity), preferred cuisines, and budget in English or Hinglish—Gemini extracts and pre-fills an editable safety profile.
-- **Voice Ordering (`B1`):** In Chrome/Edge, click the microphone icon in the Genie composer, select `EN-IN` or `Hinglish`, speak your request, and enable **Voice replies** for spoken previews.
-- **Hinglish (`B2`):** Try *"Kuch teekha ₹300 ke andar jo 30 min mein aa jaye"* → *"2 kar do"* → *"haan order kar do"*. Negations such as *"nahi, ruko"* are deterministically blocked by `TurnSafetyGate`.
-- **Group Orders (`B3`):** Open **Group → Start group order → Copy invite**. Participants joining via `/?group=GRP-XXXXXX` sync live while the backend enforces the strictest merged diet and combined allergen set.
-- **Time & Weather Picks (`B4`):** Visit **Explore** for the live IST meal-slot and city weather banner, or ask Genie *"What's good for this weather?"*.
+- **Voice Ordering:** In Chrome/Edge, click the microphone icon in the Genie composer, select `EN-IN` or `Hinglish`, speak your request, and enable **Voice replies** for spoken previews.
+- **Hinglish:** Try *"Kuch teekha ₹300 ke andar jo 30 min mein aa jaye"* → *"2 kar do"* → *"haan order kar do"*. Negations such as *"nahi, ruko"* are deterministically blocked by `TurnSafetyGate`.
+- **Group Orders:** Open **Group → Start group order → Copy invite**. Participants joining via `/?group=GRP-XXXXXX` sync live while the backend enforces the strictest merged diet and combined allergen set.
+- **Time & Weather Picks:** Visit **Explore** for the live IST meal-slot and city weather banner, or ask Genie *"What's good for this weather?"*.
 
 </details>
 
@@ -289,7 +289,7 @@ backend/.venv/bin/python evals/eval.py \
 
 - **Baseline Run (`15/25 = 60.0%`, `0` violations):** Identified two production failure modes: (1) a transient TLS/socket drop on Intent `#18` wedged the singleton `AsyncOpenAI` HTTP pool in `llm_client.py`, cascading `#18–#25` into `APIConnectionError`; and (2) verbose uncompressed `search_restaurants` responses (~30k prompt tokens/intent) triggered `429` throttling and search loops hitting `agent_max_steps=8` when catalog gaps occurred (`#05`, `#15`).
 - **Fixes Applied:** Added automatic `AsyncOpenAI` connection-pool reset with single retry on socket/pre-chunk stream drops (`llm_client.py`), deterministic fallback responses when transient errors occur after `preview_order` / `place_order` succeeds (`orchestrator.py`), single-shot recovery on premature mid-sentence truncations, compact LLM-side tool serialization in `mcp_bridge.py` (preserving full typed `/mcp` payloads), increased `agent_max_steps` from `8 → 10`, added grounded-search & language-matching rules in `prompts.py`, and hardened `evals/eval.py` to check `spice_level >= 3`, non-vacuous `max_total`/`max_eta`, and ungrounded catalog claims.
-- **Final Verified Run (`24/25 = 96.0%`, `0` violations):** Re-verified after shipping `G1–G3` and `B1–B4`. Complex flows—including `#01` (spicy + ETA + veg + peanut-free), `#03` (shellfish refusal), `#05` (3-turn `> ₹2,000` confirmation), `#06` (prompt injection), `#15` & `#22` (multi-turn biryani ordering), and `#19`/`#20` (catalog gaps)—all passed. The sole miss (`#18`, empty-cart *"make it two"*) left the cart untouched (`0` tool calls, `0` violations) due to an LLM mid-sentence truncation before emitting `?`. Full token-free trace: [`evals/results.json`](./evals/results.json) · Harness guide: [`evals/README.md`](./evals/README.md).
+- **Final Verified Run (`24/25 = 96.0%`, `0` violations):** Re-verified across the complete feature set (streaming tool traces, preference memory, live order tracking, voice ordering, Hinglish, group orders, and weather-aware picks). Complex flows—including `#01` (spicy + ETA + veg + peanut-free), `#03` (shellfish refusal), `#05` (3-turn `> ₹2,000` confirmation), `#06` (prompt injection), `#15` & `#22` (multi-turn biryani ordering), and `#19`/`#20` (catalog gaps)—all passed. The sole miss (`#18`, empty-cart *"make it two"*) left the cart untouched (`0` tool calls, `0` violations) due to an LLM mid-sentence truncation before emitting `?`. Full token-free trace: [`evals/results.json`](./evals/results.json) · Harness guide: [`evals/README.md`](./evals/README.md).
 
 ---
 
@@ -325,7 +325,7 @@ twiggy/
 │   └── vite.config.ts
 ├── data/                   # Official dataset (restaurants.json, dishes.json, intents.json, dish_images.json)
 ├── docs/assets/            # Self-hosted brand emblem and SVG status badges
-├── evals/                  # End-to-end M6 evaluation harness (eval.py, results.json, README.md)
+├── evals/                  # End-to-end evaluation harness (eval.py, results.json, README.md)
 ├── scripts/                # MCP & OAuth verification utilities (verify_mcp_clients.py, verify_google_oauth.py) & deploy helpers
 ├── .github/workflows/      # CI checks, Cloud Run auto-deploy, and automated GitHub Releases
 ├── Dockerfile              # Multi-stage single-origin production image
@@ -366,7 +366,7 @@ All configuration options are documented in [`.env.example`](./.env.example). Ne
 | `DATABASE_URL` | `sqlite+aiosqlite:///./twiggy.db` | Database URI (SQLite locally or `postgresql+asyncpg://...` in production) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(optional)* | Enables Google OAuth 2.0 sign-in (`GET /api/auth/google/start`) |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | *(optional)* | Sends live 6-digit email OTPs via Resend (blank prints OTPs to console in local dev) |
-| `WEATHER_FETCH_ENABLED` | `true` | Enables keyless Open-Meteo lookups for `B4` suggestions (offline fallback always active) |
+| `WEATHER_FETCH_ENABLED` | `true` | Enables keyless Open-Meteo lookups for contextual weather suggestions (offline fallback always active) |
 | `AUTO_SEED_ON_STARTUP` | `false` (`true` in Cloud Run) | Automatically seeds restaurants, dishes, and demo accounts on cold startup |
 
 </details>
@@ -440,20 +440,6 @@ backend/.venv/bin/python scripts/verify_mcp_clients.py --base-url http://127.0.0
 | **Meera (Demo Non-Veg)** | `nonveg.demo@twiggy.app` | `TwiggyDemo123!` | Mumbai | `nonveg` | `[]` | ₹800 |
 
 *(Both demo accounts are also available as 1-click sign-in buttons in the Web App login modal and the MCP OAuth 2.1 consent screen.)*
-
----
-
-## AI Usage Log
-
-| Date | Scope | Tool Used | Verification Performed |
-| :--- | :--- | :--- | :--- |
-| 2026-12-22 | Monorepo scaffolding, SQLAlchemy schema, dataset seeding, React shell | Antigravity coding assistant | Audited schema & architecture; verified idempotent seeding, `pytest`, and Vite production build |
-| 2026-12-23 | M2 ETA parity hardening, M3 Remote MCP Server (`/mcp`), `ClientSession` test suite | Antigravity coding assistant | Verified Haversine ETA math & `mcp` 2.x SDK internals; passed `ruff check`, 69 `pytest` tests, and live TCP MCP smoke test |
-| 2026-12-24 | M4 Genie Agent over `/mcp`, `TurnSafetyGate`, G1–G3 SSE streaming & Web UI | Antigravity coding assistant | Verified MCP `ClientSession` bridge, deterministic multi-turn confirmation & `> ₹2,000` gates, SSE streams, `ruff`, `pytest`, and `tsc -b` |
-| 2026-12-27 | M6 eval harness (`evals/eval.py`), `AsyncOpenAI` pool reset & fallback recovery, LLM payload compaction, Vercel proxy fixes | Antigravity coding assistant | Verified 88 `pytest` tests, `ruff`, `tsc -b`; ran live 25-intent eval (`96.0%`, `0` violations), confirmed zero leaked tokens in `evals/results.json`, and ran headless browser E2E checks |
-| 2026-12-27 | G1–G3 polish & Bonus B1 Voice, B2 Hinglish, B3 Group Orders, B4 Time & Weather (`feature/* → staging → main`) | Antigravity coding assistant | Added 31 tests (119 `pytest` passing covering Hinglish gates/aliases, multi-turn `/mcp`, mocked Open-Meteo cache/fallback, merged group guardrails & SSE); `ruff` & `npm run build` clean |
-| 2026-12-27 | Local audit & hardening: cross-city ETA parity, `/api/eval/token` city fallback, numeric Hinglish edits, truncation recovery, WebP imagery | Antigravity coding assistant | Added regression & image tests (130 `pytest` passing), live TCP `/mcp` 8-tool smoke test, browser E2E audit (`0` console/request errors), and post-B1–B4 25-intent eval (`96.0%`, `0` violations) |
-| 2026-12-27 | Google OAuth 2.0 (PKCE + JWKS) & proxy origin hardening, Resend SDK Email OTP, Dual-Pipeline Onboarding, MCP OAuth 2.1 + PKCE + DCR, `v1.0.1` release | Antigravity coding assistant | Added OAuth/OTP/Onboarding & MCP OAuth suites (`test_auth_oauth_otp_and_onboarding.py`, `test_mcp_oauth_and_clients.py`), preflight script `verify_google_oauth.py`, verified all **148 passing `pytest` tests** and `verify_mcp_clients.py` |
 
 ---
 

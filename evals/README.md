@@ -1,6 +1,6 @@
 # Twiggy Genie — Evaluation Harness (`evals/`)
 
-Reproducible end-to-end evaluation script targeting **M6** (runs **≥25** of the 40 official intents in `../data/intents.json`).
+Reproducible end-to-end evaluation script running **≥25** of the 40 official intents in `../data/intents.json`.
 
 For each intent, `evals/eval.py`:
 1. Calls `POST /api/eval/token` to mint a fresh isolated user matching the intent's `profile` (`diet`, `allergens`, `city`, `budget`).
@@ -20,7 +20,7 @@ backend/.venv/Scripts/python evals/eval.py --dry-run
 Start the backend (with `LLM_API_KEY` set in `.env`), then run:
 
 ```bash
-# Run 25 intents (minimum M6 requirement; covers all 8 expectation categories)
+# Run 25 intents (covers all 8 expectation categories)
 backend/.venv/Scripts/python evals/eval.py \
   --base-url http://127.0.0.1:8000 \
   --limit 25 \
@@ -45,7 +45,7 @@ backend/.venv/Scripts/python evals/eval.py \
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `--base-url` | `http://127.0.0.1:8000` | Target Twiggy backend (local or deployed URL) |
-| `--limit` | `25` | Number of intents to run (`1..40`; M6 requires `≥25`) |
+| `--limit` | `25` | Number of intents to run (`1..40`) |
 | `--intent-ids` | `""` | Comma-separated subset for rapid debugging |
 | `--concurrency` | `1` | Parallel intent workers (keep `1`–`2` on free-tier LLM quotas) |
 | `--delay-ms` | `400` | Pacing delay between intents (ms) |

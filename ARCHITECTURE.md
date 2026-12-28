@@ -25,7 +25,7 @@ flowchart TB
   subgraph Clients["Clients & Consumers"]
     Web["Browser SPA<br/>(React 19 + Tailwind v4 + Web Speech API)"]
     ExtMCP["External MCP Clients<br/>(Claude.ai, Claude Desktop, Claude Code, Cursor, MCP Inspector)"]
-    Eval["Automated Evals & Hidden Tests<br/>(evals/eval.py · scripts/verify_mcp_clients.py)"]
+    Eval["Automated Evaluations & Verification<br/>(evals/eval.py · scripts/verify_mcp_clients.py)"]
   end
 
   subgraph Edge["Single Public Origin (Vercel Host-Based Rewrites / Vite Dev Proxy)"]
@@ -96,7 +96,7 @@ sequenceDiagram
 
   User->>API: Send message (English / Hinglish / Voice)
   API->>Agent: run_turn_stream(user, bearer_token, session_id)
-  Agent->>DB: Load history, cart, active confirmation, G2 preferences & B4 weather
+  Agent->>DB: Load history, cart, active confirmation, preferences & weather
   Agent-->>User: SSE event: session
 
   loop Up to agent_max_steps (10)
@@ -111,7 +111,7 @@ sequenceDiagram
         Agent->>Agent: TurnSafetyGate checks (separate turn, affirmative, negation-first, >₹2,000 2-step)
       end
       Agent->>MCP: ClientSession.call_tool(name, cleaned_args) [Bearer token]
-      MCP->>Core: Execute typed service + deterministic M5 guardrails
+      MCP->>Core: Execute typed service + deterministic guardrails
       Core->>DB: Scoped read/write (user_id isolation)
       Core-->>MCP: Typed Pydantic output or structured ToolError
       MCP-->>Agent: Structured result + compact llm_content
@@ -218,9 +218,9 @@ erDiagram
 | :--- | :--- | :--- |
 | **Identity & Web Auth** | `users`, `session_tokens`, `email_otp_verifications`, `oauth_states`, `oauth_exchange_codes` | Stores bcrypt password hashes (`nullable` for Google-only users), SHA-256 token/code hashes, and salted HMAC OTP hashes—no raw secrets or bearer tokens persisted. Extended `users` columns capture `health_conditions`, `custom_allergens`, `spice_preference`, `favorite_cuisines`, `disliked_ingredients`, `preferred_max_eta_minutes`, and `dietary_notes`. |
 | **MCP OAuth 2.1** | `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_refresh_tokens` | Persists dynamically registered clients, 5-minute single-use S256 PKCE authorization codes, and revocable rotating refresh tokens across stateless Cloud Run instances. |
-| **Catalog** | `restaurants`, `dishes` | Preserves verbatim dataset primary keys (`R001–R120`, `D0001–D3000`) and curated `/images/dishes/*.webp` URLs so hidden tests and external tools reference canonical IDs without lookup mapping. |
+| **Catalog** | `restaurants`, `dishes` | Preserves verbatim dataset primary keys (`R001–R120`, `D0001–D3000`) and curated `/images/dishes/*.webp` URLs so automated evaluations and external tools reference canonical IDs without lookup mapping. |
 | **Personal Commerce** | `cart_items`, `order_confirmations`, `orders`, `order_items`, `chat_messages` | Every row is scoped by `user_id` at the query layer. `cart_items` enforces `UNIQUE(user_id, dish_id)`. `order_confirmations` binds `confirmation_id` to `(user_id, cart_hash, total_amount, requires_high_value_confirm, high_value_confirmed, expires_at, consumed_at)`. `orders.delivery_address` is always snapshotted from the authenticated user's profile. |
-| **Group Orders (B3)** | `group_orders`, `group_order_members`, `group_order_items` | Unique `share_code` (`GRP-XXXXXX`), `safety_mode` (`shared_strict` or `individual`), per-member item uniqueness (`UNIQUE(group_order_id, added_by_user_id, dish_id)`) for exact per-person cost splits. Checkout reuses `order_confirmations` with a `GROUP:`-prefixed hash over members, profiles, and items, then writes a standard `orders` record so tracking and cancellation work identically. |
+| **Group Orders** | `group_orders`, `group_order_members`, `group_order_items` | Unique `share_code` (`GRP-XXXXXX`), `safety_mode` (`shared_strict` or `individual`), per-member item uniqueness (`UNIQUE(group_order_id, added_by_user_id, dish_id)`) for exact per-person cost splits. Checkout reuses `order_confirmations` with a `GROUP:`-prefixed hash over members, profiles, and items, then writes a standard `orders` record so tracking and cancellation work identically. |
 
 > **Zero-Downtime Schema Evolution:** `init_db()` runs `Base.metadata.create_all` followed by `_ensure_additive_columns()` (`backend/app/db/session.py`), idempotently backfilling new columns and partial unique indexes on pre-existing SQLite and PostgreSQL databases.
 
@@ -242,7 +242,7 @@ flowchart LR
 
   Untrusted --> Sanitizer --> LLM
   LLM -->|"Genie Web Chat"| TurnGate --> MCPGate
-  LLM -->|"External MCP Clients / Hidden Tests"| MCPGate
+  LLM -->|"External MCP Clients / Evals"| MCPGate
   MCPGate --> CodeGuard --> DB
 ```
 
@@ -257,7 +257,7 @@ flowchart LR
 | **High-Value (`> ₹2,000`) Re-Confirmation** | `TurnSafetyGate` (2 separate affirmative turns) + `place_order(confirm_high_value=true)` | `HIGH_VALUE_SECOND_CONFIRMATION_REQUIRED`, `HIGH_VALUE_CONFIRMATION_REQUIRED` |
 | **Conversational Turn Confirmation** | `TurnSafetyGate` (blocks same-turn ordering; evaluates English & Hinglish negation/edit regex before affirmatives) | `PREVIEW_CONFIRMATION_TURN_REQUIRED`, `EXPLICIT_USER_CONFIRMATION_REQUIRED` |
 | **Prompt-Injection & Address Hijack Immunity** | `sanitize_restaurant_description()`, `sanitize_dietary_notes()`, `orders.delivery_address = user.address` | Injection sentences stripped; `place_order` accepts no address parameter |
-| **Merged Multi-User Group Safety (B3)** | `check_group_dish_safety()` re-evaluates all items on member join and blocks host checkout if conflicts exist | `GROUP_SAFETY_CONFLICT`, `GROUP_HOST_ONLY`, `GROUP_RESTAURANT_MISMATCH` |
+| **Merged Multi-User Group Safety** | `check_group_dish_safety()` re-evaluates all items on member join and blocks host checkout if conflicts exist | `GROUP_SAFETY_CONFLICT`, `GROUP_HOST_ONLY`, `GROUP_RESTAURANT_MISMATCH` |
 
 ---
 
@@ -309,7 +309,7 @@ All real-time streams set `Cache-Control: no-cache, no-transform` and `X-Accel-B
 | **Cart** | `GET /api/cart` · `POST /api/cart/items` · `PATCH /api/cart/items/{dish_id}` · `DELETE /api/cart/items/{dish_id}` · `DELETE /api/cart` |
 | **Orders & Tracking** | `GET /api/orders/preview/active` · `POST /api/orders/preview` · `POST /api/orders` · `GET /api/orders` · `GET /api/orders/{order_id}` · `GET /api/orders/{order_id}/stream` · `POST /api/orders/{order_id}/cancel` |
 | **Genie Chat & Memory** | `POST /api/chat` · `POST /api/chat/stream` · `GET /api/chat/sessions` · `GET /api/chat/sessions/{session_id}` · `DELETE /api/chat/sessions/{session_id}` · `GET /api/preferences` |
-| **Group Orders (B3)** | `POST /api/group-orders` · `GET /api/group-orders` · `GET /api/group-orders/{share_code}` · `POST /api/group-orders/{share_code}/join` · `POST /api/group-orders/{share_code}/items` · `PATCH /api/group-orders/{share_code}/items/{item_id}` · `POST /api/group-orders/{share_code}/preview` · `POST /api/group-orders/{share_code}/place` · `POST /api/group-orders/{share_code}/cancel` · `GET /api/group-orders/{share_code}/stream` |
+| **Group Orders** | `POST /api/group-orders` · `GET /api/group-orders` · `GET /api/group-orders/{share_code}` · `POST /api/group-orders/{share_code}/join` · `POST /api/group-orders/{share_code}/items` · `PATCH /api/group-orders/{share_code}/items/{item_id}` · `POST /api/group-orders/{share_code}/preview` · `POST /api/group-orders/{share_code}/place` · `POST /api/group-orders/{share_code}/cancel` · `GET /api/group-orders/{share_code}/stream` |
 | **Remote MCP & OAuth 2.1** | `POST/GET/DELETE /mcp` (and `/mcp/`) · `GET /.well-known/oauth-protected-resource[/mcp]` · `GET /.well-known/oauth-authorization-server[/mcp]` · `GET /.well-known/openid-configuration` · `POST /api/mcp/oauth/register` · `GET/POST /api/mcp/oauth/authorize` · `POST /api/mcp/oauth/token` |
 
 ---
@@ -318,7 +318,7 @@ All real-time streams set `Cache-Control: no-cache, no-transform` and `X-Accel-B
 
 ```mermaid
 flowchart LR
-  Git["GitHub Push / PR<br/>(staging &amp; main)"] --> CI["GitHub Actions CI<br/>• Ruff lint + 144 Pytest tests<br/>• evals/eval.py --dry-run<br/>• tsc -b + vite build"]
+  Git["GitHub Push / PR<br/>(staging &amp; main)"] --> CI["GitHub Actions CI<br/>• Ruff lint + 148 Pytest tests<br/>• evals/eval.py --dry-run<br/>• tsc -b + vite build"]
   CI -->|"staging branch (WIF keyless auth)"| StagingCR["Cloud Run Staging<br/>(twiggy-genie-staging · min=0 · asia-south1)"]
   CI -->|"main branch (WIF keyless auth)"| ProdCR["Cloud Run Production<br/>(twiggy-genie · min=1 always warm · asia-south1)"]
   Vercel["Vercel Edge<br/>(frontend/vercel.json)"] -->|"Host: ttwiggy.divyesh.site"| StagingCR
@@ -339,15 +339,15 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Stack Split** | React 19 (Vite + TS) SPA + FastAPI (Python 3.11) backend | Full-stack Next.js monolith | Keeps AI/MCP work in native Python (official `mcp` 2.x SDK, Pydantic v2, auto OpenAPI `/docs`) while pairing with a crisp React SPA. Host-based Vercel rewrites + same-origin Cloud Run fallback eliminate CORS friction. |
 | **Colocated `/mcp` Server** | Mounted directly inside FastAPI at `/mcp` & `/mcp/` (stateless JSON Streamable HTTP) | Separate MCP microservice | Eliminates inter-service network hops and duplicate deployment pipelines, shares the exact same `services/` and DB pool, and scales horizontally across Cloud Run replicas without sticky sessions. |
-| **Dual MCP Auth (OAuth 2.1 + Static Bearer)** | Full RFC 9728 / 8414 / 7591 / 7636 OAuth 2.1 server **plus** direct static Bearer tokens | Static Bearer only, or OAuth-only | Browser-based connectors (Claude.ai Web, Claude Desktop Connectors, Cursor) require OAuth 2.1 + DCR, while automated hidden tests and `POST /api/eval/token` require zero-friction static Bearer headers. Supporting both on the same `session_tokens` table satisfies every client cleanly. |
+| **Dual MCP Auth (OAuth 2.1 + Static Bearer)** | Full RFC 9728 / 8414 / 7591 / 7636 OAuth 2.1 server **plus** direct static Bearer tokens | Static Bearer only, or OAuth-only | Browser-based connectors (Claude.ai Web, Claude Desktop Connectors, Cursor) require OAuth 2.1 + DCR, while automated evaluations and `POST /api/eval/token` require zero-friction static Bearer headers. Supporting both on the same `session_tokens` table satisfies every client cleanly. |
 | **Confirmation ID in Code** | Persisted in `order_confirmations` with SHA-256 `cart_hash`, 10-min TTL, and one-time `consumed_at` | Prompt-only confirmation instructions | Prompt injections (e.g., *"pre-approved all orders"*) can coerce an LLM into calling `place_order`. A server-minted, cart-bound, expiring ID plus `TurnSafetyGate` makes unauthorized or same-turn placement mathematically impossible even if the model is compromised. |
 | **Deterministic Order Simulator** | Pure elapsed-time computation from `orders.placed_at` | Background `asyncio` tasks / Celery / Redis workers | Survives Cloud Run restarts, redeploys, and serverless scale-to-zero with zero leaked worker tasks while staying 100% deterministic for unit tests and SSE streams. |
-| **Database Portability** | Async SQLAlchemy 2.0 over SQLite (local/tests) and PostgreSQL (`asyncpg`, Cloud SQL / Neon prod) | Postgres-only local environment | Delivers fast, isolated in-memory/temp-file `pytest` execution (144 tests in seconds) and zero-config local setup while deploying cleanly to managed PostgreSQL with SSL normalization. |
+| **Database Portability** | Async SQLAlchemy 2.0 over SQLite (local/tests) and PostgreSQL (`asyncpg`, Cloud SQL / Neon prod) | Postgres-only local environment | Delivers fast, isolated in-memory/temp-file `pytest` execution (148 tests in seconds) and zero-config local setup while deploying cleanly to managed PostgreSQL with SSL normalization. |
 | **Google OAuth Exchange Pattern** | DB-persisted PKCE state + HttpOnly nonce cookie + 60-second single-use exchange code (`POST /api/auth/google/exchange`) | Returning Bearer token in redirect query string / fragment | Keeps Bearer session tokens completely out of browser history, referrer headers, and proxy logs, while remaining stateless across multiple Cloud Run instances. |
 | **Dual-Pipeline Onboarding Extractor** | Gemini structured JSON extraction (`temperature=0.0`) with deterministic regex/alias fallback + mandatory human review | Manual form only, or unverified auto-save | Lets users describe complex allergies, medical issues, and Hinglish preferences in one box while guaranteeing safe medical auto-links (`lactose_intolerant → dairy`, `celiac → gluten`), offline resilience, and explicit user confirmation of required fields. |
 | **LLM Resilience & Context Compaction** | Compact `llm_content` in `mcp_bridge.py` + `AsyncOpenAI` HTTP pool reset on transport drops + post-mutation fallback reply | Passing verbose raw catalog JSON directly into prompt history | Cuts prompt token blowup during multi-step searches (reducing Gemini `429` throttling and lifting eval pass rate from `60% → 96%`) without altering typed `/mcp` tool payloads for external clients. |
-| **Voice Ordering (B1)** | Browser Web Speech API (STT + TTS) | Server-side Whisper / Cloud Speech pipelines | Zero added latency, API cost, or secrets; audio never leaves the user's device. Trade-off: mic input is Chromium-only (Chrome/Edge), so the UI gracefully hides mic controls on unsupported browsers. |
-| **Hinglish Support (B2)** | Bilingual system prompt + Hinglish phrases in deterministic `TurnSafetyGate` regex + Hindi allergen/diet aliases | Pre-translating every turn to English via an extra LLM call | Preserves natural bilingual phrasing with one LLM call per step instead of two; checking negation/edit patterns (`nahi`, `ruko`, `2 kar do`) before affirmatives prevents accidental order placement. |
-| **Group Orders (B3)** | `shared_strict` default (strictest diet + allergen union) + optional `individual` mode; host-only checkout; DB-polled SSE | Redis pub/sub fan-out; any participant can place | Safe by default for mixed-diet groups with one accountable payer/delivery address. Polling SSE works across stateless Cloud Run instances without Redis infrastructure (trade-off: ~1.5s sync latency). |
-| **Time & Weather Picks (B4)** | Keyless Open-Meteo API with per-city 15-min TTL cache, 2.5s timeout, deterministic seasonal fallback & fixed IST offset | Paid weather API + browser GPS permissions | Zero API keys, zero permission prompts, and zero failure modes—upstream timeouts degrade gracefully to realistic city defaults while every pick passes M5 guardrails. |
+| **Voice Ordering** | Browser Web Speech API (STT + TTS) | Server-side Whisper / Cloud Speech pipelines | Zero added latency, API cost, or secrets; audio never leaves the user's device. Trade-off: mic input is Chromium-only (Chrome/Edge), so the UI gracefully hides mic controls on unsupported browsers. |
+| **Hinglish Support** | Bilingual system prompt + Hinglish phrases in deterministic `TurnSafetyGate` regex + Hindi allergen/diet aliases | Pre-translating every turn to English via an extra LLM call | Preserves natural bilingual phrasing with one LLM call per step instead of two; checking negation/edit patterns (`nahi`, `ruko`, `2 kar do`) before affirmatives prevents accidental order placement. |
+| **Group Orders** | `shared_strict` default (strictest diet + allergen union) + optional `individual` mode; host-only checkout; DB-polled SSE | Redis pub/sub fan-out; any participant can place | Safe by default for mixed-diet groups with one accountable payer/delivery address. Polling SSE works across stateless Cloud Run instances without Redis infrastructure (trade-off: ~1.5s sync latency). |
+| **Time & Weather Picks** | Keyless Open-Meteo API with per-city 15-min TTL cache, 2.5s timeout, deterministic seasonal fallback & fixed IST offset | Paid weather API + browser GPS permissions | Zero API keys, zero permission prompts, and zero failure modes—upstream timeouts degrade gracefully to realistic city defaults while every pick passes code-level guardrails. |
 | **Self-Hosted WebP Imagery** | 46 curated local WebP photos mapped via `data/dish_images.json` + immutable `Cache-Control` | External image hotlinks or runtime AI image generation | Eliminates broken third-party URLs, hotlink blocks, and latency spikes while giving all 120 restaurants and 3,000 dishes consistent visual polish across Explore, Menu, Cart, and Orders. |
