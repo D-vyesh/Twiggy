@@ -14,6 +14,7 @@
 <p>
   <a href="https://twiggy.divyesh.site"><img src="./docs/assets/badges/live-app.svg" alt="Live App: twiggy.divyesh.site" height="20" /></a>
   <a href="https://github.com/D-vyesh/Twiggy/actions/workflows/ci.yml"><img src="https://github.com/D-vyesh/Twiggy/actions/workflows/ci.yml/badge.svg" alt="CI Status" height="20" /></a>
+  <a href="https://m8ven.ai/mcp/d-vyesh/twiggy?s=readme"><img src="https://m8ven.ai/badge/mcp/d-vyesh/twiggy" alt="M8ven Score" height="20" /></a>
   <a href="./RELEASE.md"><img src="./docs/assets/badges/release.svg" alt="Release: v1.0.1" height="20" /></a>
   <a href="./LICENSE"><img src="./docs/assets/badges/license.svg" alt="License: MIT" height="20" /></a>
 </p>
